@@ -73,6 +73,7 @@ import {
     resolvePromptOptimizationTarget,
 } from "./lib/prompt-optimizer";
 import { isValidProjectPayload } from "./lib/project-payload";
+import { canvasProjectTitleError } from "../shared/canvas-project-title";
 import { buildSadaiImageRequestOptions, isSadaiImage25Channel, isSadaiImage26Channel, isSadaiImage2Channel, isSadaiUrlResultChannel, sadaiImageBaseUrl, sadaiUrl26Enabled } from "./lib/sadai-image";
 import { hasSadaiAsyncTask, SadaiTaskHttpError, submitSadaiAsyncTask, waitForSadaiAsyncTask } from "./lib/sadai-async";
 import { createSqliteBackupManager } from "./lib/sqlite-backup";
@@ -4528,7 +4529,8 @@ async function saveProject(request: Request, session: SessionPayload, id: string
         project?: Record<string, unknown>;
         revision?: number;
     }>(request, 8 * 1024 * 1024);
-    if (!isValidProjectPayload(body.project, id)) throw new HttpError(400, "项目数据无效");
+    const title = body.project?.title;
+    if (!isValidProjectPayload(body.project, id)) throw new HttpError(400, (typeof title === "string" && canvasProjectTitleError(title)) || "项目数据无效");
     const projects = (state.projects[session.userId] ||= {});
     const tombstone = state.projectTombstones[session.userId]?.[id];
     if (tombstone)

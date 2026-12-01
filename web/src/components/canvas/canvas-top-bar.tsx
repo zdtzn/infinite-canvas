@@ -18,6 +18,8 @@ export function CanvasTopBar({
     onStartTitleEditing,
     onFinishTitleEditing,
     onCancelTitleEditing,
+    syncError,
+    onRetrySync,
     canUndo,
     canRedo,
     onHome,
@@ -44,6 +46,8 @@ export function CanvasTopBar({
     onStartTitleEditing: () => void;
     onFinishTitleEditing: () => void;
     onCancelTitleEditing: () => void;
+    syncError?: string;
+    onRetrySync?: () => void;
     canUndo: boolean;
     canRedo: boolean;
     onHome: () => void;
@@ -208,6 +212,12 @@ export function CanvasTopBar({
                     </Button>
                 </div>
             </div>
+            {syncError ? (
+                <div data-canvas-no-zoom className="absolute inset-x-3 top-16 z-[80] mx-auto flex w-fit items-center gap-3 px-3 text-sm" style={{ background: theme.toolbar.panel, color: theme.node.text }}>
+                    <p role="status" className="min-w-0 break-words">云端保存失败。{syncError}</p>
+                    <button type="button" className="min-h-11 shrink-0 px-2 font-medium underline underline-offset-4" onClick={onRetrySync}>重试同步</button>
+                </div>
+            ) : null}
             <Modal title="快捷键" open={shortcutsOpen} onCancel={() => setShortcutsOpen(false)} footer={null} centered>
                 <div className="space-y-2 border-t pt-4 text-sm" style={{ borderColor: theme.node.stroke }}>
                     <Shortcut keys={["拖动画布"]} value="平移视图" />

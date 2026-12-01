@@ -67,6 +67,7 @@ function harness() {
         generationOwnersRef: { current: new WeakMap() },
         stoppedGenerationControllersRef: { current: new WeakSet() },
         toolSessionRef: { current: { active: true, canEdit: true, projectId: "fixture-project", userId: "fixture-owner" } },
+        ownsEditor: () => true,
         PUBLIC_MODE: true,
         NODE_DEFAULT_SIZE: { image: { width: 340, height: 240 } },
         fetchCanvasJobReceipt: async () => ({ idempotencyKey: "fixture-receipt", jobId: null }),

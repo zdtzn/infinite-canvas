@@ -1,3 +1,5 @@
+import { canvasProjectTitleError } from "../../shared/canvas-project-title";
+
 const RECORD_ID_PATTERN = /^[A-Za-z0-9._-]{1,180}$/;
 const NODE_ID_PATTERN = /^[A-Za-z0-9._-]+(?::[A-Za-z0-9._-]+)+$/;
 const RESERVED_RECORD_IDS = new Set(["__proto__", "prototype", "constructor"]);
@@ -5,7 +7,7 @@ const RESERVED_RECORD_IDS = new Set(["__proto__", "prototype", "constructor"]);
 export function isValidProjectPayload(value: unknown, id: string): value is Record<string, unknown> {
     if (!isSafeRecordId(id) || !value || typeof value !== "object" || Array.isArray(value)) return false;
     const project = value as Record<string, unknown>;
-    if (project.id !== id || typeof project.title !== "string" || project.title.length > 160 || /\p{C}/u.test(project.title)) return false;
+    if (project.id !== id || typeof project.title !== "string" || canvasProjectTitleError(project.title)) return false;
     if (!Array.isArray(project.nodes) || !Array.isArray(project.connections) || project.nodes.length > 1_000 || project.connections.length > 4_000) return false;
     const nodeIds = new Set<string>();
     for (const node of project.nodes) {

@@ -6,6 +6,7 @@ import { userFacingErrorMessage } from "@/lib/friendly-error";
 import { deleteServerProject, fetchServerProjects, saveServerProject, ServerRequestError } from "@/services/server-api";
 import { canvasProjectPayload, normalizeCanvasProject, sameCanvasProjectVersion, useCanvasStore, type CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { useUserStore } from "@/stores/use-user-store";
+import { canvasProjectTitleError } from "../../../shared/canvas-project-title";
 
 type RemoteProject = { project: Record<string, unknown>; revision: number; updatedAt: number };
 
@@ -27,6 +28,10 @@ function remoteTombstone(item: { projectId: string; deletedAt: number; revision:
 
 function isProjectConflict(error: unknown) {
     return error instanceof ServerRequestError && error.status === 409 && (error.code === "REVISION_CONFLICT" || error.code === "PROJECT_DELETED");
+}
+
+export function isRejectedProjectSave(error: unknown): error is ServerRequestError {
+    return error instanceof ServerRequestError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
 }
 
 export function useProjectServerSync(userId?: string) {
@@ -81,14 +86,18 @@ export function useProjectServerSync(userId?: string) {
         const saveLatestProject = async (projectId: string) => {
             if (!ownsCurrentStore()) return;
             const project = useCanvasStore.getState().projects.find((item) => item.id === projectId);
-            if (!project || project.pendingSync === false) return;
+            if (!project || project.pendingSync === false || project.syncError) return;
             if (loadingProjects) {
                 scheduleSave(projectId);
                 return;
             }
-            const revision = revisions.get(projectId) ?? project.serverRevision ?? 0;
+            const titleError = canvasProjectTitleError(project.title);
+            if (titleError) {
+                useCanvasStore.getState().setProjectSyncError(project, titleError);
+                return;
+            }
             try {
-                const saved = await saveServerProject(canvasProjectPayload(project), revision, userId);
+                const saved = await saveServerProject(canvasProjectPayload(project), project.serverRevision ?? 0, userId);
                 if (!ownsCurrentStore()) return;
                 revisions.set(projectId, saved.revision);
                 useCanvasStore.getState().setProjectServerRevision(project, saved.revision);
@@ -101,6 +110,11 @@ export function useProjectServerSync(userId?: string) {
                     } catch (refreshError) {
                         error = refreshError;
                     }
+                }
+                if (isRejectedProjectSave(error)) {
+                    const reason = userFacingErrorMessage(error, error.status === 413 ? "画布超出云端容量，请减少内容后再试" : "云端暂时无法保存，请检查画布内容后重试");
+                    useCanvasStore.getState().setProjectSyncError(project, reason);
+                    return;
                 }
                 showSaveError(error);
                 if (useCanvasStore.getState().openProject(projectId)) scheduleSave(projectId, 5_000);
@@ -331,7 +345,9 @@ export function useProjectServerSync(userId?: string) {
             if (state.projects === previous.projects) return;
             const previousById = new Map(previous.projects.map((project) => [project.id, project]));
             for (const project of state.projects) {
-                if (project.pendingSync !== false && previousById.get(project.id)?.updatedAt !== project.updatedAt) scheduleSave(project.id);
+                const before = previousById.get(project.id);
+                if (before && before.serverRevision !== project.serverRevision) revisions.set(project.id, project.serverRevision ?? 0);
+                if (project.pendingSync !== false && !project.syncError && (before?.updatedAt !== project.updatedAt || before?.syncError)) scheduleSave(project.id);
             }
         });
         window.addEventListener("online", refreshProjects);

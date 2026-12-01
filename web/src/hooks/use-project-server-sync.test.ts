@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 
-import { shouldUploadLocalProject } from "./use-project-server-sync";
+import { isRejectedProjectSave, shouldUploadLocalProject } from "./use-project-server-sync";
+import { ServerRequestError, ServerTransportError } from "@/services/server-api";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 
 function project(updatedAt: string, serverRevision?: number): CanvasProject {
@@ -24,6 +25,12 @@ function project(updatedAt: string, serverRevision?: number): CanvasProject {
 }
 
 describe("project server sync", () => {
+    test("document rejections stop automatic retries but timeouts, rate limits and outages can recover", () => {
+        for (const status of [400, 403, 413, 422]) assert.equal(isRejectedProjectSave(new ServerRequestError("rejected", status)), true);
+        for (const status of [408, 429, 500, 503]) assert.equal(isRejectedProjectSave(new ServerRequestError("temporary", status)), false);
+        assert.equal(isRejectedProjectSave(new ServerTransportError("offline")), false);
+    });
+
     const remote = {
         project: project("2026-07-23T01:00:00.000Z"),
         revision: 4,

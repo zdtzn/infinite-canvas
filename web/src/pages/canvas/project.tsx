@@ -52,7 +52,7 @@ import { useAgentStore } from "@/stores/use-agent-store";
 import { hasAgentUrlBootstrap } from "@/lib/agent/agent-url-bootstrap";
 import { resolveImageModelSettings } from "@/stores/image-model-settings";
 import { resolveImageSlotConcurrency } from "@/stores/model-capabilities";
-import { canvasProjectAvailability, canvasProjectPayload, flushCanvasPersistence, normalizeCanvasProject, useCanvasStore, type CanvasProjectSnapshot } from "@/stores/canvas/use-canvas-store";
+import { canvasProjectAvailability, canvasProjectPayload, finishCanvasTabEdits, flushCanvasPersistence, loadCanvasTabDraft, normalizeCanvasProject, useCanvasStore, type CanvasProjectSnapshot } from "@/stores/canvas/use-canvas-store";
 import { useAgentBridge } from "@/pages/canvas/hooks/use-agent-bridge";
 import { usePluginHost } from "@/pages/canvas/hooks/use-plugin-host";
 import { getNodeReferenceTargetId, isCanvasReferenceNode, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
@@ -260,7 +260,18 @@ export default function CanvasPage() {
     const userId = useUserStore((state) => state.user?.id || "");
     const navigate = useNavigate();
     const availability = useCanvasStore((state) => canvasProjectAvailability(state, projectId, PUBLIC_MODE ? userId : undefined));
+    const owner = useCanvasStore((state) => state.ownerUserId);
     const reload = useCanvasStore((state) => state.projectReloads.get(projectId) || 0);
+    const beforeHandoff = useRef<(() => void) | null>(null);
+    const loadDraft = useCallback(
+        (savedThrough: string | undefined, isCurrent: () => boolean) => loadCanvasTabDraft(projectId, owner, savedThrough, isCurrent),
+        [owner, projectId],
+    );
+    const finishEditing = useCallback(() => {
+        beforeHandoff.current?.();
+        return finishCanvasTabEdits(projectId, owner);
+    }, [owner, projectId]);
+    const lock = useCanvasProjectLock(projectId, mounted && availability === "available", loadDraft, finishEditing);
 
     useEffect(() => {
         setMounted(true);
@@ -285,10 +296,30 @@ export default function CanvasPage() {
         );
     }
 
-    return <InfiniteCanvasPage key={`${userId}:${projectId}:${reload}`} reload={reload} />;
+    if (lock.status === "loading") return <CanvasRefreshShell />;
+    if (lock.status !== "editing") {
+        const waiting = lock.status === "waiting";
+        const error = lock.status === "error";
+        return (
+            <main className="grid h-full place-items-center bg-background px-4 text-foreground">
+                <section className="max-w-md text-center">
+                    <h1 className="text-lg font-semibold">{error ? "暂时无法读取画布草稿" : "这个画布已在另一个标签页编辑"}</h1>
+                    <p className="mt-2 text-sm text-muted-foreground">{error ? "重新读取草稿后即可继续编辑。" : "接管时会先保存并载入上一标签页的最新稿。"}</p>
+                    <div className="mt-5 flex justify-center gap-2">
+                        <Button onClick={() => navigate("/canvas")}>返回画布列表</Button>
+                        <Button type="primary" loading={waiting} onClick={lock.takeOver}>
+                            {waiting ? "正在交接" : error ? "重新读取" : "接管编辑"}
+                        </Button>
+                    </div>
+                </section>
+            </main>
+        );
+    }
+
+    return <InfiniteCanvasPage key={`${userId}:${projectId}:${reload}`} reload={reload} ownsEditor={lock.ownsEditor} beforeHandoff={beforeHandoff} />;
 }
 
-function InfiniteCanvasPage({ reload }: { reload: number }) {
+function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: number; ownsEditor: () => boolean; beforeHandoff: React.RefObject<(() => void) | null> }) {
     const { message, modal } = App.useApp();
     const { isDouEmperor, generationSuccessMessage } = useImperialMode();
     const queryClient = useQueryClient();
@@ -300,10 +331,10 @@ function InfiniteCanvasPage({ reload }: { reload: number }) {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const projectId = params.id || "";
-    const projectLock = useCanvasProjectLock(projectId);
     const toolUserId = useUserStore((state) => state.user?.id || "");
-    const toolSessionRef = useRef({ projectId, userId: toolUserId, canEdit: projectLock.canEdit, active: true });
-    toolSessionRef.current = { projectId, userId: toolUserId, canEdit: projectLock.canEdit, active: true };
+    const canEdit = ownsEditor();
+    const toolSessionRef = useRef({ projectId, userId: toolUserId, canEdit, active: true });
+    toolSessionRef.current = { projectId, userId: toolUserId, canEdit, active: true };
     useEffect(() => {
         toolSessionRef.current.active = true;
         return () => {
@@ -313,9 +344,9 @@ function InfiniteCanvasPage({ reload }: { reload: number }) {
     const canPersistCanvas = useCallback(() => {
         const state = useCanvasStore.getState();
         const session = toolSessionRef.current;
-        return session.canEdit && (state.projectReloads.get(projectId) || 0) === reload &&
+        return ownsEditor() && (state.projectReloads.get(projectId) || 0) === reload &&
             (!PUBLIC_MODE || (state.ownerUserId === session.userId && useUserStore.getState().user?.id === session.userId));
-    }, [projectId, reload]);
+    }, [ownsEditor, projectId, reload]);
     const [cameraNodeId, setCameraNodeId] = useState<string | null>(null);
     const [mediaNodeId, setMediaNodeId] = useState<string | null>(null);
     useEffect(() => {
@@ -926,7 +957,7 @@ function InfiniteCanvasPage({ reload }: { reload: number }) {
             shallow(document.nodes, saved.nodes) && shallow(document.connections, saved.connections)) return;
         lastSavedDocumentRef.current = document;
         updateProject(projectId, document);
-    }, [activeChatId, backgroundMode, canPersistCanvas, chatSessions, connections, documentNodes, projectId, projectLoaded, projectLock.canEdit, showImageInfo, updateProject]);
+    }, [activeChatId, backgroundMode, canPersistCanvas, chatSessions, connections, documentNodes, projectId, projectLoaded, showImageInfo, updateProject]);
 
     useEffect(() => {
         if (!dialogNodeId) setNodeImageSettingsOpen(false);
@@ -943,10 +974,18 @@ function InfiniteCanvasPage({ reload }: { reload: number }) {
     }, [canPersistCanvas, projectId, updateProject]);
 
     useEffect(() => {
-        if (!projectLoaded || !projectLock.canEdit) return;
+        if (!projectLoaded) return;
         if (viewportSaveTimerRef.current) clearTimeout(viewportSaveTimerRef.current);
         viewportSaveTimerRef.current = setTimeout(savePendingViewport, 500);
-    }, [projectLoaded, projectLock.canEdit, savePendingViewport, viewport]);
+    }, [projectLoaded, savePendingViewport, viewport]);
+
+    useLayoutEffect(() => {
+        beforeHandoff.current = savePendingViewport;
+        return () => {
+            savePendingViewport();
+            if (beforeHandoff.current === savePendingViewport) beforeHandoff.current = null;
+        };
+    }, [beforeHandoff, savePendingViewport]);
 
     useEffect(() => {
         const flushViewport = () => {
@@ -961,7 +1000,6 @@ function InfiniteCanvasPage({ reload }: { reload: number }) {
         return () => {
             window.removeEventListener("pagehide", flushViewport, true);
             document.removeEventListener("visibilitychange", onVisibilityChange, true);
-            savePendingViewport();
         };
     }, [savePendingViewport]);
 
@@ -1006,7 +1044,7 @@ function InfiniteCanvasPage({ reload }: { reload: number }) {
         const resizeObserver = new ResizeObserver(updateSize);
         resizeObserver.observe(el);
         return () => resizeObserver.disconnect();
-    }, [projectLoaded, projectLock.canEdit]);
+    }, [projectLoaded]);
 
     const screenToCanvas = useCallback((clientX: number, clientY: number) => {
         const rect = containerRef.current?.getBoundingClientRect();
@@ -3177,10 +3215,14 @@ function InfiniteCanvasPage({ reload }: { reload: number }) {
     }, [currentProject?.title]);
 
     const finishTitleEditing = useCallback(() => {
-        const nextTitle = titleDraft.trim();
-        if (nextTitle) renameProject(projectId, nextTitle);
+        if (!canPersistCanvas()) return;
+        const error = renameProject(projectId, titleDraft);
+        if (error) {
+            message.warning({ key: `canvas-title-${projectId}`, content: error });
+            return;
+        }
         setTitleEditing(false);
-    }, [projectId, renameProject, titleDraft]);
+    }, [canPersistCanvas, message, projectId, renameProject, titleDraft]);
 
     const preventCanvasContextMenu = useCallback((event: ReactMouseEvent) => {
         if ((event.target as HTMLElement).closest("[data-node-id]")) return;
@@ -4103,23 +4145,6 @@ function InfiniteCanvasPage({ reload }: { reload: number }) {
     );
 
     if (!projectLoaded) return <CanvasRefreshShell />;
-    if (!projectLock.canEdit) {
-        return (
-            <main className="grid h-full place-items-center bg-stone-100 px-4 dark:bg-stone-950">
-                <section className="w-full max-w-md rounded-lg border border-stone-200 bg-white p-6 text-center dark:border-stone-800 dark:bg-stone-900">
-                    <h1 className="text-lg font-semibold">这个画布已在另一个标签页编辑</h1>
-                    <p className="mt-2 text-sm leading-6 text-stone-500">为避免两个标签互相覆盖，当前页面已进入只读保护。关闭另一个标签页，或确认接管编辑。</p>
-                    <div className="mt-5 flex items-center justify-center gap-2">
-                        <Button onClick={() => navigate("/")}>返回首页</Button>
-                        <Button type="primary" onClick={projectLock.takeOver}>
-                            接管编辑
-                        </Button>
-                    </div>
-                </section>
-            </main>
-        );
-    }
-
     return (
         <main className="relative flex h-full min-h-0 overflow-hidden" style={{ background: theme.canvas.background, color: theme.node.text }}>
             <CanvasSidePanel nodes={nodes} selectedNodeIds={selectedNodeIds} onFocusNode={focusNode} onPreviewNode={setPreviewNodeId} onInsertAsset={handleAssetInsert} />
@@ -4133,6 +4158,12 @@ function InfiniteCanvasPage({ reload }: { reload: number }) {
                     onStartTitleEditing={startTitleEditing}
                     onFinishTitleEditing={finishTitleEditing}
                     onCancelTitleEditing={() => setTitleEditing(false)}
+                    syncError={PUBLIC_MODE ? currentProject?.syncError : undefined}
+                    onRetrySync={() => {
+                        const state = useCanvasStore.getState();
+                        const draft = state.openProject(projectId);
+                        if (draft?.syncError && canPersistCanvas()) state.setProjectSyncError(draft, undefined);
+                    }}
                     canUndo={historyState.canUndo}
                     canRedo={historyState.canRedo}
                     onHome={() => navigate("/")}

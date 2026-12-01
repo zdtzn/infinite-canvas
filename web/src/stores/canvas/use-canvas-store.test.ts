@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { canvasProjectAvailability, normalizeCanvasProject, useCanvasStore } from "./use-canvas-store";
+import { canvasProjectAvailability, canvasProjectPayload, normalizeCanvasProject, useCanvasStore } from "./use-canvas-store";
 
 describe("canvas deep link entry", () => {
     const empty = { hydrated: true, ownerUserId: "alice", projects: [], serverProjectsStatus: null };
@@ -106,6 +106,30 @@ describe("canvas project schema migration", () => {
 });
 
 describe("canvas saving", () => {
+    test("retains a rejected draft and clears the saved error only for a new edit or explicit retry", () => {
+        const before = useCanvasStore.getState();
+        try {
+            const draft = normalizeCanvasProject({ id: "rejected", title: "画布", serverRevision: 4, pendingSync: true })!;
+            useCanvasStore.setState({ projects: [draft] });
+            const state = useCanvasStore.getState();
+            state.setProjectSyncError(draft, "超过云端容量");
+            assert.equal(state.openProject(draft.id)?.syncError, "超过云端容量");
+            assert.equal("syncError" in canvasProjectPayload(state.openProject(draft.id)!), false);
+            state.setProjectSyncError(draft, undefined);
+            assert.equal(state.openProject(draft.id)?.syncError, undefined);
+            state.setProjectSyncError(draft, "超过云端容量");
+            assert.match(state.renameProject(draft.id, "画".repeat(161)) || "", /160/);
+            assert.equal(state.openProject(draft.id)?.title, "画布");
+            assert.equal(state.openProject(draft.id)?.syncError, "超过云端容量");
+            state.renameProject(draft.id, "画".repeat(160));
+            state.setProjectSyncError(draft, "之前的请求失败");
+            assert.equal(state.openProject(draft.id)?.title.length, 160);
+            assert.equal(state.openProject(draft.id)?.syncError, undefined);
+        } finally {
+            useCanvasStore.setState(before);
+        }
+    });
+
     test("an earlier upload acknowledgment advances the revision without marking a newer edit as saved", () => {
         const before = useCanvasStore.getState();
         try {

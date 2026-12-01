@@ -6,6 +6,7 @@ import localforage from "localforage";
 import { localForageStorage } from "@/lib/localforage-storage";
 import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
 import { CanvasNodeType, type CanvasAssistantSession, type CanvasConnection, type CanvasNodeData, type ViewportTransform } from "@/types/canvas";
+import { canvasProjectTitleError } from "../../../../shared/canvas-project-title";
 
 export type CanvasProject = {
     id: string;
@@ -14,6 +15,7 @@ export type CanvasProject = {
     updatedAt: string;
     serverRevision?: number;
     pendingSync?: boolean;
+    syncError?: string;
     nodes: CanvasNodeData[];
     connections: CanvasConnection[];
     chatSessions: CanvasAssistantSession[];
@@ -68,18 +70,19 @@ type CanvasStore = {
     importProject: (project: Partial<CanvasProject>) => string;
     insertProject: (project: CanvasProject) => void;
     openProject: (id: string) => CanvasProject | null;
-    renameProject: (id: string, title: string) => void;
+    renameProject: (id: string, title: string) => string | undefined;
     deleteProjects: (ids: string[]) => void;
     replaceProjects: (projects: CanvasProject[], deletedProjects?: CanvasDeletedProject[]) => void;
     restoreDeleteConflict: (project: CanvasProject) => void;
     setProjectServerRevision: (project: CanvasProject, revision: number) => void;
+    setProjectSyncError: (project: CanvasProject, error: string | undefined) => void;
     createSnapshot: (projectId: string, snapshot: Omit<CanvasProjectSnapshot, "id" | "createdAt"> & Partial<Pick<CanvasProjectSnapshot, "id" | "createdAt">>) => CanvasProjectSnapshot | null;
     deleteSnapshot: (projectId: string, snapshotId: string) => void;
     restoreSnapshot: (projectId: string, snapshotId: string) => CanvasProjectSnapshot | null;
     updateProject: (id: string, patch: Partial<Pick<CanvasProject, "nodes" | "connections" | "chatSessions" | "activeChatId" | "backgroundMode" | "showImageInfo" | "viewport">>) => void;
 };
 
-export function canvasProjectPayload({ serverRevision: _revision, pendingSync: _pending, ...project }: CanvasProject) {
+export function canvasProjectPayload({ serverRevision: _revision, pendingSync: _pending, syncError: _error, ...project }: CanvasProject) {
     return project;
 }
 
@@ -90,7 +93,7 @@ export function sameCanvasProjectVersion(left: CanvasProject, right: CanvasProje
 function editCanvasProject(project: CanvasProject, patch: Partial<CanvasProject>) {
     if (!(Object.keys(patch) as (keyof CanvasProject)[]).some((key) => !Object.is(project[key], patch[key]))) return project;
     const updatedAt = new Date(Math.max(Date.now(), (Date.parse(project.updatedAt) || 0) + 1)).toISOString();
-    return { ...project, ...patch, updatedAt, pendingSync: true };
+    return { ...project, ...patch, updatedAt, pendingSync: true, syncError: undefined };
 }
 
 export function canvasProjectAvailability(state: Pick<CanvasStore, "hydrated" | "ownerUserId" | "projects" | "serverProjectsStatus">, projectId: string, userId?: string) {
@@ -285,6 +288,39 @@ export async function flushCanvasPersistence(strict = false) {
     }
 }
 
+export async function finishCanvasTabEdits(projectId: string, owner: string) {
+    await persistence;
+    await flushCanvasPersistence();
+    const state = useCanvasStore.getState();
+    if (state.ownerUserId !== owner) throw new Error("画布账号已切换");
+    return state.openProject(projectId)?.updatedAt;
+}
+
+export async function loadCanvasTabDraft(projectId: string, owner: string, savedThrough: string | undefined, isCurrent: () => boolean) {
+    const storage = await readCanvasStorage(CANVAS_STORE_KEY);
+    const state = useCanvasStore.getState();
+    if (!isCurrent() || owner !== state.ownerUserId) return;
+    const disk = accountCache(storage?.state || null, owner);
+    const stored = disk.projects.find((project) => project.id === projectId);
+    const deletion = disk.deletedProjects.find((project) => project.id === projectId);
+    if (savedThrough && !deletion && (!stored || stored.updatedAt < savedThrough)) throw new Error("暂时无法读取上一标签页的草稿");
+    if (!stored && !deletion) return;
+
+    const current = state.openProject(projectId);
+    const localDeletion = state.deletedProjects.find((item) => item.id === projectId);
+    const merged = mergeAccountCache(
+        accountCache(persistedCanvasState, owner),
+        { projects: current ? [current] : [], deletedProjects: localDeletion ? [localDeletion] : [] },
+        { projects: stored ? [stored] : [], deletedProjects: deletion ? [deletion] : [] },
+    );
+    const [draft] = merged.projects;
+    if (draft === current && !merged.deletedProjects.length) return;
+    state.replaceProjects(
+        draft ? state.projects.map((project) => project.id === projectId ? draft : project) : state.projects.filter((project) => project.id !== projectId),
+        merged.deletedProjects,
+    );
+}
+
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     const flushOnBackground = () => {
         stageCanvasReload();
@@ -405,10 +441,15 @@ export const useCanvasStore = create<CanvasStore>()(
             openProject: (id) => {
                 return get().projects.find((item) => item.id === id) || null;
             },
-            renameProject: (id, title) =>
-                set((state) => ({
-                    projects: state.projects.map((project) => (project.id === id ? editCanvasProject(project, { title: title.trim() || project.title }) : project)),
-                })),
+            renameProject: (id, title) => {
+                const name = title.trim();
+                const error = canvasProjectTitleError(name);
+                if (error) return error;
+                if (name) set((state) => ({
+                    projects: state.projects.map((project) => project.id === id ? editCanvasProject(project, { title: name }) : project),
+                }));
+                return undefined;
+            },
             deleteProjects: (ids) =>
                 set((state) => {
                     const projects = state.projects.filter((project) => !ids.includes(project.id));
@@ -432,7 +473,7 @@ export const useCanvasStore = create<CanvasStore>()(
                         if (!project) return [];
                         if (before) {
                             if (!sameCanvasProjectVersion(before, project)) projectReloads.set(project.id, (projectReloads.get(project.id) || 0) + 1);
-                            else if (before.serverRevision === project.serverRevision && before.pendingSync === project.pendingSync) return [before];
+                            else if (before.serverRevision === project.serverRevision && before.pendingSync === project.pendingSync && before.syncError === project.syncError) return [before];
                         }
                         return [project];
                     });
@@ -450,8 +491,17 @@ export const useCanvasStore = create<CanvasStore>()(
                 }),
             setProjectServerRevision: (saved, revision) =>
                 set((state) => ({
-                    projects: state.projects.map((project) => project.id === saved.id && (project.serverRevision ?? 0) <= revision
-                        ? { ...project, serverRevision: revision, pendingSync: sameCanvasProjectVersion(project, saved) ? false : project.pendingSync }
+                    projects: state.projects.map((project) => {
+                        if (project.id !== saved.id || (project.serverRevision ?? 0) > revision) return project;
+                        if (sameCanvasProjectVersion(project, saved)) return { ...project, serverRevision: revision, pendingSync: false, syncError: undefined };
+                        return { ...project, serverRevision: revision };
+                    }),
+                })),
+            setProjectSyncError: (failed, error) =>
+                set((state) => ({
+                    projects: state.projects.map((project) => project.id === failed.id && project.pendingSync !== false &&
+                        project.syncError !== error && sameCanvasProjectVersion(project, failed)
+                        ? { ...project, pendingSync: true, syncError: error }
                         : project),
                 })),
             createSnapshot: (projectId, input) => {
@@ -549,6 +599,7 @@ export function normalizeCanvasProject(source: unknown): CanvasProject | null {
         updatedAt: validDate(value.updatedAt) ? value.updatedAt! : now,
         serverRevision: Number.isInteger(value.serverRevision) && Number(value.serverRevision) >= 0 ? Number(value.serverRevision) : undefined,
         pendingSync: typeof value.pendingSync === "boolean" ? value.pendingSync : undefined,
+        syncError: value.pendingSync === true && typeof value.syncError === "string" ? value.syncError : undefined,
         nodes: Array.isArray(value.nodes) ? value.nodes.map(normalizeCanvasNode).filter((node): node is CanvasNodeData => Boolean(node)) : [],
         connections: Array.isArray(value.connections) ? value.connections.filter(isCanvasConnection) : [],
         chatSessions: Array.isArray(value.chatSessions) ? value.chatSessions : [],
