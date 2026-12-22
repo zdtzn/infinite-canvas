@@ -59,14 +59,10 @@ export function useProjectServerSync(userId?: string) {
             const previous = operationChains.get(projectId) || Promise.resolve();
             const current = previous.then(operation, operation);
             operationChains.set(projectId, current);
-            void current.then(
-                () => {
-                    if (operationChains.get(projectId) === current) operationChains.delete(projectId);
-                },
-                () => {
-                    if (operationChains.get(projectId) === current) operationChains.delete(projectId);
-                },
-            );
+            const clear = () => {
+                if (operationChains.get(projectId) === current) operationChains.delete(projectId);
+            };
+            void current.then(clear, clear);
             return current;
         };
 
@@ -285,7 +281,8 @@ export function useProjectServerSync(userId?: string) {
                     }
                     if (version && remote && !tombstone) {
                         revisions.set(project.id, remote.revision);
-                        merged.push(version);
+                        // Keep the already compared document so replaceProjects can skip a second full comparison.
+                        merged.push(sameVersion && project.serverRevision === remote.revision && project.pendingSync === false && !project.syncError ? project : version);
                     } else {
                         revisions.delete(project.id);
                     }

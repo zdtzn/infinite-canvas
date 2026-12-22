@@ -2,6 +2,7 @@ import { Compass, Focus } from "lucide-react";
 import { Button, Tooltip } from "antd";
 
 import { canvasThemes } from "@/lib/canvas-theme";
+import { MIN_CANVAS_SCALE } from "@/types/canvas";
 import { useThemeStore } from "@/stores/use-theme-store";
 
 type CanvasZoomControlsProps = {
@@ -46,7 +47,7 @@ export function CanvasZoomControls({ scale, onScaleChange, onReset, isMiniMapOpe
                 <Tooltip title="放大/缩小画布">
                     <input
                         type="range"
-                        min="5"
+                        min={MIN_CANVAS_SCALE * 100}
                         max="500"
                         step="1"
                         value={Math.round(scale * 100)}

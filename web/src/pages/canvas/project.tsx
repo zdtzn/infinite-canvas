@@ -11,7 +11,7 @@ import { requestVideoGeneration, pollVideoGenerationTask, storeGeneratedVideo } 
 import { defaultConfig, modelOptionName, resolveModelRequestConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { CanvasSelectionToolbar } from "@/components/canvas/canvas-selection-toolbar";
-import { createThumbnailFromImageElement, deleteStoredImages, fitImageWithinEdge, uploadImage } from "@/services/image-storage";
+import { createThumbnailFromImageElement, deleteStoredImages, fitImageWithinEdge, uploadImage, type UploadedImage } from "@/services/image-storage";
 import { deleteStoredMedia, uploadMediaFile } from "@/services/file-storage";
 import { applyCameraPrompt, normalizeCameraSettings } from "@/lib/canvas/canvas-camera";
 import { nanoid } from "nanoid";
@@ -57,7 +57,7 @@ import { useAgentBridge } from "@/pages/canvas/hooks/use-agent-bridge";
 import { usePluginHost } from "@/pages/canvas/hooks/use-plugin-host";
 import { getNodeReferenceTargetId, isCanvasReferenceNode, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { createCanvasResourceCache } from "@/lib/canvas/canvas-resource-cache";
-import { canvasDocumentDuringUploads, createCanvasDocumentNodes } from "@/lib/canvas/canvas-document-nodes";
+import { canvasDocumentDuringUploads, createCanvasDocumentNodes, sameCanvasItems } from "@/lib/canvas/canvas-document-nodes";
 import { applyCanvasImageSaveResult, reconcileCanvasBatch, canvasImageMetadata as imageMetadata, canvasImageResourceMetadata, createCanvasImageSaver, imageSaveState } from "@/lib/canvas/canvas-generated-image";
 import { applyNodeConfigPatch, audioMetadata, buildAudioGenerationMetadata, buildImageGenerationMetadata, createCanvasNode, createPendingImageUploadNode, videoMetadata } from "@/lib/canvas/canvas-node-factory";
 import {
@@ -109,11 +109,12 @@ import { CanvasTopBar } from "@/components/canvas/canvas-top-bar";
 import { useImperialMode } from "@/features/cultivation/imperial-mode";
 import { GenerationFailureToast, generationFailureFeedback } from "@/features/cultivation/generation-messages";
 import { cultivationProfileQueryKey, useCultivationProfile } from "@/features/cultivation/queries";
-import { runWithConcurrency } from "@/lib/async-pool";
+import { runWithConcurrency, settleWithConcurrency } from "@/lib/async-pool";
 import { lazyRoute } from "@/lib/lazy-route";
 import { ConnectionCreateMenu, NodeCreateMenu, type PendingConnectionCreate } from "@/components/canvas/canvas-create-menus";
 import {
     CanvasNodeType,
+    MIN_CANVAS_SCALE,
     type CanvasAssistantImage,
     type CanvasAssistantSession,
     type CanvasConnection,
@@ -132,6 +133,7 @@ import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
 import { branchServerProject, cancelServerJob, fetchCanvasJobReceipt, fetchServerJobs, waitForServerJob, type ServerJobProgress } from "@/services/server-api";
 import { PUBLIC_MODE } from "@/constant/runtime-config";
 import { useCanvasProjectLock } from "@/pages/canvas/hooks/use-canvas-project-lock";
+import { canvasBranchTitle } from "../../../../shared/canvas-project-title";
 import { readCreativeImageTransfer } from "@/lib/creative-image-transfer";
 
 const CanvasVersionCompareDialog = lazyRoute(() => import("@/components/canvas/canvas-version-compare-dialog").then(({ CanvasVersionCompareDialog: Component }) => ({ default: Component })));
@@ -369,7 +371,6 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
     const historyCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const viewportSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const applyingHistoryRef = useRef(false);
-    const historyPausedRef = useRef(false);
     const didInitialCenterRef = useRef(false);
     const rafRef = useRef<number | null>(null);
     const nodeDraggingRef = useRef(false);
@@ -905,7 +906,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
     }, [fragmentBootstrap, localAgentEnabled, openAgentPanel, projectLoaded, searchParams]);
 
     useEffect(() => {
-        if (!projectLoaded || applyingHistoryRef.current || historyPausedRef.current || pendingImageUploadsRef.current.size) {
+        if (!projectLoaded || applyingHistoryRef.current || isNodeDragging || pendingImageUploadsRef.current.size) {
             if (pendingImageUploadsRef.current.size && historyCommitTimerRef.current) {
                 clearTimeout(historyCommitTimerRef.current);
                 historyCommitTimerRef.current = null;
@@ -946,18 +947,18 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                 historyCommitTimerRef.current = null;
             }
         };
-    }, [activeChatId, backgroundMode, chatSessions, connections, createHistoryEntry, documentNodes, projectLoaded, showImageInfo]);
+    }, [activeChatId, backgroundMode, chatSessions, connections, createHistoryEntry, documentNodes, isNodeDragging, projectLoaded, showImageInfo]);
 
     useLayoutEffect(() => {
-        if (!projectLoaded || historyPausedRef.current || !canPersistCanvas()) return;
+        if (!projectLoaded || isNodeDragging || !canPersistCanvas()) return;
         const durable = canvasDocumentDuringUploads(documentNodes, connections, pendingImageUploadsRef.current);
         const document = { ...durable, chatSessions, activeChatId, backgroundMode, showImageInfo };
         const saved = lastSavedDocumentRef.current;
         if (saved && shallow({ ...document, nodes: saved.nodes, connections: saved.connections }, saved) &&
-            shallow(document.nodes, saved.nodes) && shallow(document.connections, saved.connections)) return;
+            sameCanvasItems(document.nodes, saved.nodes) && sameCanvasItems(document.connections, saved.connections)) return;
         lastSavedDocumentRef.current = document;
         updateProject(projectId, document);
-    }, [activeChatId, backgroundMode, canPersistCanvas, chatSessions, connections, documentNodes, projectId, projectLoaded, showImageInfo, updateProject]);
+    }, [activeChatId, backgroundMode, canPersistCanvas, chatSessions, connections, documentNodes, isNodeDragging, projectId, projectLoaded, showImageInfo, updateProject]);
 
     useEffect(() => {
         if (!dialogNodeId) setNodeImageSettingsOpen(false);
@@ -1130,7 +1131,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
     const getConnectionDropTarget = useCallback(
         (clientX: number, clientY: number, current: ConnectionHandle): ConnectionDropTarget => {
             const world = screenToCanvas(clientX, clientY);
-            const scale = Math.max(viewportRef.current.k, 0.05);
+            const scale = Math.max(viewportRef.current.k, MIN_CANVAS_SCALE);
             const padding = CONNECTION_NODE_HIT_PADDING / scale;
             const handleRadius = CONNECTION_HANDLE_HIT_RADIUS / scale;
             let isNearNode = false;
@@ -1546,7 +1547,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
         const centerX = (minX + maxX) / 2;
         const centerY = (minY + maxY) / 2;
         const padding = 80;
-        const k = Math.min(Math.max(Math.min((size.width - padding * 2) / boundsW, (size.height - padding * 2) / boundsH), 0.05), 1.5);
+        const k = Math.min(Math.max(Math.min((size.width - padding * 2) / boundsW, (size.height - padding * 2) / boundsH), MIN_CANVAS_SCALE), 1.5);
         const target = { x: size.width / 2 - centerX * k, y: size.height / 2 - centerY * k, k };
         if (focusAnimRef.current) cancelAnimationFrame(focusAnimRef.current);
         const start = { ...viewportRef.current };
@@ -1602,7 +1603,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
 
     const setZoomScale = useCallback(
         (scale: number) => {
-            const nextScale = Math.min(Math.max(scale, 0.05), 5);
+            const nextScale = Math.min(Math.max(scale, MIN_CANVAS_SCALE), 5);
             setViewport((prev) => ({
                 x: size.width / 2 - ((size.width / 2 - prev.x) / prev.k) * nextScale,
                 y: size.height / 2 - ((size.height / 2 - prev.y) / prev.k) * nextScale,
@@ -1671,11 +1672,10 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
             message.error("未找到当前画布");
             return;
         }
-        const branchTitle = `${source.title || "未命名画布"} · 分支`;
         const hide = message.loading("正在创建画布分支…", 0);
         try {
             if (!PUBLIC_MODE || source.serverRevision === undefined) {
-                const id = importProject({ ...source, title: branchTitle, serverRevision: undefined });
+                const id = importProject({ ...source, title: canvasBranchTitle(source.title) });
                 message.success("已创建本地画布分支");
                 navigate(`/canvas/${id}`);
                 return;
@@ -1923,7 +1923,6 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
             startY: event.clientY,
             initialSelectedNodes: new Map(currentNodes.filter((node) => dragIds.has(node.id)).map((node) => [node.id, { ...node.position }])),
         };
-        historyPausedRef.current = true;
         nodeDraggingRef.current = true;
         setIsNodeDragging(true);
     }, []);
@@ -1942,7 +1941,6 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
         const dy = clientY == null ? 0 : (clientY - dragRef.current.startY) / currentViewport.k;
         const initialPositions = dragRef.current.initialSelectedNodes;
 
-        historyPausedRef.current = false;
         nodeDraggingRef.current = false;
         setIsNodeDragging(false);
         setDropTargetGroupId(null);
@@ -2717,16 +2715,22 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
         async (node: CanvasNodeData, params: CanvasImageSplitParams) => {
             if (!node.metadata?.content) return;
             setSplitNodeId(null);
+            const epoch = generationEpochRef.current;
+            const expectedUserId = toolSessionRef.current.userId;
             const messageKey = `split-image-${node.id}`;
             message.open({ key: messageKey, type: "loading", content: "正在切分并保存图片...", duration: 0 });
             try {
                 const { buildSplitLayout, IMAGE_SPLIT_CONCURRENCY, splitImageBlobs } = await import("@/lib/canvas/canvas-image-data");
                 const pieces = await splitImageBlobs(node.metadata.content, params);
+                if (!toolSessionRef.current.active || generationEpochRef.current !== epoch || !nodesRef.current.some((item) => item.id === node.id)) {
+                    message.destroy(messageKey);
+                    return;
+                }
                 const gap = 16;
                 const startX = node.position.x + node.width + 96;
                 const startY = node.position.y;
                 const layoutByCell = new Map(buildSplitLayout(pieces, node.width, node.height, gap).map((cell) => [`${cell.row}:${cell.column}`, cell]));
-                const previewUrls = pieces.map((piece) => URL.createObjectURL(piece.blob));
+                const uploads: PendingImageUpload[] = pieces.map((piece) => ({ previewUrl: URL.createObjectURL(piece.blob), canceled: false }));
                 const childNodes = pieces.map((piece, index) => {
                     const layout = layoutByCell.get(`${piece.row}:${piece.column}`) || { x: 0, y: 0, width: node.width, height: node.height };
                     return {
@@ -2737,7 +2741,8 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                         width: layout.width,
                         height: layout.height,
                         metadata: {
-                            content: previewUrls[index],
+                            content: uploads[index].previewUrl,
+                            uploading: true,
                             status: NODE_STATUS_SUCCESS,
                             naturalWidth: piece.width,
                             naturalHeight: piece.height,
@@ -2748,63 +2753,62 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                     } satisfies CanvasNodeData;
                 });
                 const childConnections = childNodes.map((child) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: child.id }));
-                const childIds = new Set(childNodes.map((child) => child.id));
-
-                historyPausedRef.current = true;
+                childNodes.forEach((child, index) => startPendingImageUpload(child.id, uploads[index]));
                 setNodes((prev) => [...prev, ...childNodes]);
                 setConnections((prev) => [...prev, ...childConnections]);
-                setSelectedNodeIds(childIds);
+                setSelectedNodeIds(new Set(childNodes.map((child) => child.id)));
                 setSelectedConnectionId(null);
                 setDialogNodeId(null);
 
-                try {
-                    const uploadResults = await runWithConcurrency(pieces, IMAGE_SPLIT_CONCURRENCY, async (piece, index) => {
-                        try {
-                            const image = await uploadImage(piece.blob, {
-                                imageMeta: { width: piece.width, height: piece.height },
-                                thumbnailMaxEdge: CANVAS_THUMBNAIL_MAX_EDGE,
-                                previewUrl: previewUrls[index],
-                            });
-                            return { image };
-                        } catch (error) {
-                            return { error };
-                        }
+                const results = await settleWithConcurrency(pieces, IMAGE_SPLIT_CONCURRENCY, async (piece, index) => {
+                    const pending = uploads[index];
+                    if (pending.canceled) return;
+                    return uploadImage(piece.blob, {
+                        expectedUserId,
+                        imageMeta: { width: piece.width, height: piece.height },
+                        thumbnailMaxEdge: CANVAS_THUMBNAIL_MAX_EDGE,
+                        previewUrl: pending.previewUrl,
                     });
-                    const failedUpload = uploadResults.find((result) => "error" in result);
-                    const successfulImages = uploadResults.flatMap((result) => ("image" in result && result.image ? [result.image] : []));
-                    if (failedUpload && "error" in failedUpload) {
-                        await deleteStoredImages(successfulImages.flatMap((image) => [image.storageKey, image.thumbnailKey].filter((key): key is string => Boolean(key))));
-                        previewUrls.forEach((url) => URL.revokeObjectURL(url));
-                        setNodes((prev) => prev.filter((item) => !childIds.has(item.id)));
-                        setConnections((prev) => prev.filter((connection) => !childIds.has(connection.fromNodeId) && !childIds.has(connection.toNodeId)));
-                        setSelectedNodeIds(new Set([node.id]));
-                        throw failedUpload.error;
+                });
+                const failed = results.find((result, index) => !uploads[index].canceled && result.status === "rejected");
+                const images = new Map<string, UploadedImage>();
+                const childIds = new Set<string>();
+                const unused: string[] = [];
+                results.forEach((result, index) => {
+                    const id = childNodes[index].id;
+                    const pending = uploads[index];
+                    if (!pending.canceled) {
+                        childIds.add(id);
+                        pendingImageUploadsRef.current.delete(id);
                     }
-
-                    const imagesByNodeId = new Map(childNodes.map((child, index) => [child.id, successfulImages[index]]));
-                    setNodes((prev) =>
-                        prev.map((item) => {
-                            const image = imagesByNodeId.get(item.id);
-                            if (!image) return item;
-                            return {
-                                ...item,
-                                metadata: {
-                                    ...item.metadata,
-                                    ...imageMetadata(image),
-                                    prompt: node.metadata?.prompt,
-                                },
-                            };
-                        }),
-                    );
-                    message.success({ key: messageKey, content: `已切分为 ${childNodes.length} 张图片` });
-                } finally {
-                    historyPausedRef.current = false;
+                    if (failed) URL.revokeObjectURL(pending.previewUrl);
+                    if (result.status !== "fulfilled" || !result.value) return;
+                    if (failed || pending.canceled) {
+                        unused.push(result.value.storageKey);
+                        if (result.value.thumbnailKey) unused.push(result.value.thumbnailKey);
+                    } else images.set(id, result.value);
+                });
+                if (unused.length) void deleteStoredImages(unused, expectedUserId).catch(() => undefined);
+                if (!childIds.size) {
+                    message.destroy(messageKey);
+                    return;
                 }
+                if (failed?.status === "rejected") {
+                    setNodes((prev) => prev.filter((item) => !childIds.has(item.id)));
+                    setConnections((prev) => prev.filter((connection) => !childIds.has(connection.fromNodeId) && !childIds.has(connection.toNodeId)));
+                    setSelectedNodeIds(new Set([node.id]));
+                    throw failed.reason;
+                }
+                setNodes((prev) => prev.map((item) => {
+                    const image = images.get(item.id);
+                    return image ? { ...item, metadata: { ...item.metadata, ...imageMetadata(image), uploading: undefined, prompt: node.metadata?.prompt } } : item;
+                }));
+                message.success({ key: messageKey, content: `已切分为 ${images.size} 张图片` });
             } catch (error) {
                 message.error({ key: messageKey, content: userFacingErrorMessage(error, "图片未能切分，请再试一次"), duration: 4 });
             }
         },
-        [message],
+        [message, startPendingImageUpload],
     );
 
     const handleCanvasImageLoad = useCallback(

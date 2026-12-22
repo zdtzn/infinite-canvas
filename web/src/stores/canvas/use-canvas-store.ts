@@ -1,28 +1,19 @@
-import { create } from "zustand";
+import { create, type StoreApi } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 
 import { nanoid } from "nanoid";
 import localforage from "localforage";
 import { localForageStorage } from "@/lib/localforage-storage";
+import { sameCanvasItems } from "@/lib/canvas/canvas-document-nodes";
 import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
-import { CanvasNodeType, type CanvasAssistantSession, type CanvasConnection, type CanvasNodeData, type ViewportTransform } from "@/types/canvas";
+import { CanvasNodeType, MIN_CANVAS_SCALE, type CanvasAssistantSession, type CanvasConnection, type CanvasNodeData, type ViewportTransform } from "@/types/canvas";
 import { canvasProjectTitleError } from "../../../../shared/canvas-project-title";
 
-export type CanvasProject = {
-    id: string;
-    title: string;
-    createdAt: string;
+export type CanvasProject = CanvasProjectSnapshot & {
     updatedAt: string;
     serverRevision?: number;
     pendingSync?: boolean;
     syncError?: string;
-    nodes: CanvasNodeData[];
-    connections: CanvasConnection[];
-    chatSessions: CanvasAssistantSession[];
-    activeChatId: string | null;
-    backgroundMode: CanvasBackgroundMode;
-    showImageInfo: boolean;
-    viewport: ViewportTransform;
     snapshots: CanvasProjectSnapshot[];
 };
 
@@ -128,7 +119,7 @@ function accountCache(state: PersistedCanvasState | null, owner: string): Canvas
 }
 
 function sameDeletion(left: CanvasDeletedProject, right?: CanvasDeletedProject) {
-    return Boolean(right && left.deletedAt === right.deletedAt && left.serverRevision === right.serverRevision && left.serverDeleted === right.serverDeleted);
+    return Boolean(right && left.id === right.id && left.deletedAt === right.deletedAt && left.serverRevision === right.serverRevision && left.serverDeleted === right.serverDeleted);
 }
 
 // IndexedDB is shared by tabs. Apply the changes from this tab to the latest
@@ -356,6 +347,27 @@ const canvasStorage: PersistStorage<CanvasStore> = {
     removeItem: (name) => localForageStorage.removeItem(name),
 };
 
+function addLocalProject(set: StoreApi<CanvasStore>["setState"], title: string, source: Partial<CanvasProject> = {}) {
+    const now = new Date().toISOString();
+    const project: CanvasProject = {
+        id: nanoid(),
+        title,
+        createdAt: source.createdAt || now,
+        updatedAt: now,
+        pendingSync: true,
+        nodes: source.nodes || [],
+        connections: source.connections || [],
+        chatSessions: source.chatSessions || [],
+        activeChatId: source.activeChatId || null,
+        backgroundMode: source.backgroundMode || "lines",
+        showImageInfo: source.showImageInfo || false,
+        viewport: source.viewport || initialViewport,
+        snapshots: normalizeCanvasSnapshots(source.snapshots),
+    };
+    set((state) => ({ projects: [project, ...state.projects] }));
+    return project.id;
+}
+
 export const useCanvasStore = create<CanvasStore>()(
     persist(
         (set, get) => ({
@@ -392,47 +404,8 @@ export const useCanvasStore = create<CanvasStore>()(
                     deletedProjectsByUser,
                 });
             },
-            createProject: (title = "未命名画布") => {
-                const now = new Date().toISOString();
-                const id = nanoid();
-                const project: CanvasProject = {
-                    id,
-                    title,
-                    createdAt: now,
-                    updatedAt: now,
-                    pendingSync: true,
-                    nodes: [],
-                    connections: [],
-                    chatSessions: [],
-                    activeChatId: null,
-                    backgroundMode: "lines",
-                    showImageInfo: false,
-                    viewport: initialViewport,
-                    snapshots: [],
-                };
-                set((state) => ({ projects: [project, ...state.projects] }));
-                return id;
-            },
-            importProject: (source) => {
-                const now = new Date().toISOString();
-                const project: CanvasProject = {
-                    id: nanoid(),
-                    title: source.title || "导入画布",
-                    createdAt: source.createdAt || now,
-                    updatedAt: now,
-                    pendingSync: true,
-                    nodes: source.nodes || [],
-                    connections: source.connections || [],
-                    chatSessions: source.chatSessions || [],
-                    activeChatId: source.activeChatId || null,
-                    backgroundMode: source.backgroundMode || "lines",
-                    showImageInfo: source.showImageInfo || false,
-                    viewport: source.viewport || initialViewport,
-                    snapshots: normalizeCanvasSnapshots(source.snapshots),
-                };
-                set((state) => ({ projects: [project, ...state.projects] }));
-                return project.id;
-            },
+            createProject: (title = "未命名画布") => addLocalProject(set, title),
+            importProject: (source) => addLocalProject(set, source.title || "导入画布", source),
             insertProject: (source) => {
                 const project = normalizeCanvasProject(source);
                 if (!project || get().deletedProjects.some((item) => item.id === project.id)) return;
@@ -461,7 +434,9 @@ export const useCanvasStore = create<CanvasStore>()(
                 }),
             replaceProjects: (projects, deleted = []) =>
                 set((state) => {
-                    const deletedProjects = mergeCanvasDeletedProjects(state.deletedProjects, deleted);
+                    const merged = deleted.length ? mergeCanvasDeletedProjects(state.deletedProjects, deleted) : state.deletedProjects;
+                    const sameDeleted = merged === state.deletedProjects || (merged.length === state.deletedProjects.length && merged.every((item, index) => sameDeletion(item, state.deletedProjects[index])));
+                    const deletedProjects = sameDeleted ? state.deletedProjects : merged;
                     const deletedIds = new Set(deletedProjects.map((item) => item.id));
                     const previous = new Map(state.projects.map((project) => [project.id, project]));
                     const projectReloads = new Map(state.projectReloads);
@@ -477,6 +452,7 @@ export const useCanvasStore = create<CanvasStore>()(
                         }
                         return [project];
                     });
+                    if (sameDeleted && sameCanvasItems(next, state.projects)) return state;
                     return { deletedProjects, projects: next, projectReloads };
                 }),
             restoreDeleteConflict: (project) =>
@@ -591,7 +567,6 @@ export function normalizeCanvasProject(source: unknown): CanvasProject | null {
     const id = typeof value.id === "string" && value.id ? value.id : "";
     if (!id) return null;
     const now = new Date().toISOString();
-    const viewport = value.viewport && typeof value.viewport === "object" ? value.viewport : initialViewport;
     return {
         id,
         title: typeof value.title === "string" && value.title.trim() ? value.title : "未命名画布",
@@ -600,14 +575,21 @@ export function normalizeCanvasProject(source: unknown): CanvasProject | null {
         serverRevision: Number.isInteger(value.serverRevision) && Number(value.serverRevision) >= 0 ? Number(value.serverRevision) : undefined,
         pendingSync: typeof value.pendingSync === "boolean" ? value.pendingSync : undefined,
         syncError: value.pendingSync === true && typeof value.syncError === "string" ? value.syncError : undefined,
+        ...normalizeCanvasDocument(value),
+        snapshots: normalizeCanvasSnapshots(value.snapshots),
+    };
+}
+
+function normalizeCanvasDocument(value: Partial<CanvasProjectSnapshot>): Omit<CanvasProjectSnapshot, "id" | "title" | "createdAt"> {
+    const viewport = value.viewport && typeof value.viewport === "object" ? value.viewport : initialViewport;
+    return {
         nodes: Array.isArray(value.nodes) ? value.nodes.map(normalizeCanvasNode).filter((node): node is CanvasNodeData => Boolean(node)) : [],
         connections: Array.isArray(value.connections) ? value.connections.filter(isCanvasConnection) : [],
         chatSessions: Array.isArray(value.chatSessions) ? value.chatSessions : [],
         activeChatId: typeof value.activeChatId === "string" ? value.activeChatId : null,
         backgroundMode: value.backgroundMode === "dots" || value.backgroundMode === "blank" ? value.backgroundMode : "lines",
         showImageInfo: Boolean(value.showImageInfo),
-        viewport: { x: finiteNumber(viewport.x, 0), y: finiteNumber(viewport.y, 0), k: Math.max(0.1, finiteNumber(viewport.k, 1)) },
-        snapshots: normalizeCanvasSnapshots(value.snapshots),
+        viewport: { x: finiteNumber(viewport.x, 0), y: finiteNumber(viewport.y, 0), k: Math.max(MIN_CANVAS_SCALE, finiteNumber(viewport.k, 1)) },
     };
 }
 
@@ -618,19 +600,12 @@ function normalizeCanvasSnapshots(value: unknown): CanvasProjectSnapshot[] {
         .map((item, index) => {
             if (!item || typeof item !== "object") return null;
             const source = item as Partial<CanvasProjectSnapshot>;
-            const viewport = source.viewport && typeof source.viewport === "object" ? source.viewport : initialViewport;
             const id = typeof source.id === "string" && source.id ? source.id : `snapshot-${index}`;
             return {
                 id,
                 title: typeof source.title === "string" && source.title.trim() ? source.title.trim() : `快照 ${index + 1}`,
                 createdAt: validDate(source.createdAt) ? source.createdAt! : new Date().toISOString(),
-                nodes: Array.isArray(source.nodes) ? source.nodes.map(normalizeCanvasNode).filter((node): node is CanvasNodeData => Boolean(node)) : [],
-                connections: Array.isArray(source.connections) ? source.connections.filter(isCanvasConnection) : [],
-                chatSessions: Array.isArray(source.chatSessions) ? source.chatSessions : [],
-                activeChatId: typeof source.activeChatId === "string" ? source.activeChatId : null,
-                backgroundMode: source.backgroundMode === "dots" || source.backgroundMode === "blank" ? source.backgroundMode : "lines",
-                showImageInfo: Boolean(source.showImageInfo),
-                viewport: { x: finiteNumber(viewport.x, 0), y: finiteNumber(viewport.y, 0), k: Math.max(0.1, finiteNumber(viewport.k, 1)) },
+                ...normalizeCanvasDocument(source),
             } satisfies CanvasProjectSnapshot;
         })
         .filter((snapshot): snapshot is CanvasProjectSnapshot => Boolean(snapshot));

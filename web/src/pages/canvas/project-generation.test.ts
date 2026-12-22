@@ -6,6 +6,8 @@ import ts from "typescript";
 import { createStore } from "zustand/vanilla";
 import { persist } from "zustand/middleware";
 import { shallow } from "zustand/shallow";
+import { MIN_CANVAS_SCALE } from "@/types/canvas";
+import { settleWithConcurrency } from "@/lib/async-pool";
 
 // Read only production sources. No imports of application initialization, credentials,
 // browser profiles, or networking. Execute the exact extracted callback bodies.
@@ -42,6 +44,8 @@ function harness() {
         AbortController,
         structuredClone,
         shallow,
+        MIN_CANVAS_SCALE,
+        settleWithConcurrency,
         setTimeout: (run: () => void, delay = 0) => {
             const id = ++timerId;
             timers.set(id, { due: now + delay, run });
@@ -96,7 +100,7 @@ function harness() {
         lastSavedViewportRef: { current: null },
         historyCommitTimerRef: { current: null },
         applyingHistoryRef: { current: false },
-        historyPausedRef: { current: false },
+        isNodeDragging: false,
         pendingImageUploadsRef: { current: new Map() },
         generationRequestsRef: { current: new Map() },
         restoreAbortRef: { current: null },
@@ -606,6 +610,87 @@ function batchFixture(limit = 2) {
     h.install([h.node({ status: "idle" })]);
     return { ...h, requests, canceled, start: () => c.handleGenerateNode("same-node", "image", "test") };
 }
+
+async function splitFixture(fail = false) {
+    const { c, bind, install, node, advance, writes } = batchFixture();
+    await flush();
+    const source = node({ content: "original" });
+    const snapshot = { id: "saved", title: "snapshot", nodes: [source], connections: [], chatSessions: [], backgroundMode: "lines", viewport: { x: 0, y: 0, k: 0.05 } };
+    install([source, { ...source, id: "note", type: "text", title: "before" }], [snapshot]);
+    const upload = Promise.withResolvers<void>();
+    c.splitData = {
+        IMAGE_SPLIT_CONCURRENCY: 2, buildSplitLayout: () => [],
+        splitImageBlobs: async () => [0, 1].map(column => ({ column, row: 0, width: 10, height: 10, blob: { column } })),
+    };
+    bind("splitImageNode", c.splitImageNode.toString().replace('await import("@/lib/canvas/canvas-image-data")', 'splitData'));
+    c.URL.createObjectURL = (blob: any) => `blob:${blob.column}`;
+    const removed: string[] = [];
+    c.deleteStoredImages = async (keys: string[]) => removed.push(...keys);
+    c.setSplitNodeId = c.imageSaver.retain = c.message.open = c.message.destroy = () => {};
+    c.CANVAS_THUMBNAIL_MAX_EDGE = 512;
+    c.userFacingErrorMessage = (e: Error) => e.message;
+    c.uploadImage = async ({ column }: any) => {
+        await upload.promise;
+        if (fail && column === 1) throw new Error("upload failed");
+        return { storageKey: `image:${column}`, url: `saved-${column}` };
+    };
+    const split = c.splitImageNode(source, {});
+    await flush();
+    assert.equal(c.nodes.length, 4);
+    return { c, advance, writes, removed, snapshot, finish: async () => { upload.resolve(); await split; c.saveEffect(); } };
+}
+
+test("edits during a split save immediately without preview nodes or dangling connections", async () => {
+    const { c, advance, writes, finish } = await splitFixture();
+    c.setNodes(c.nodes.map((item: any) => item.id === "note" ? { ...item, title: "during" } : item));
+    c.saveEffect();
+    advance(200);
+    await flush();
+    const draft = writes.at(-1).state.projects[0];
+    assert.equal(draft.nodes[1].title, "during");
+    assert.equal(draft.nodes.length, 2);
+    assert.equal(draft.connections.length, 0);
+    await finish();
+    const saved = c.store.getState().openProject(c.projectId);
+    assert.equal(saved.nodes[1].title, "during");
+    assert.equal(saved.nodes[2].metadata.storageKey, "image:0");
+    assert.equal(saved.nodes[3].metadata.storageKey, "image:1");
+    assert.equal(saved.connections.length, 2);
+});
+
+test("a failed split removes only its previews and cleans up already uploaded pieces", async () => {
+    const { c, removed, finish } = await splitFixture(true);
+    c.setNodes(c.nodes.map((item: any) => item.id === "note" ? { ...item, title: "during" } : item));
+    await finish();
+    assert.equal(c.nodes.length, 2);
+    assert.equal(c.connections.length, 0);
+    assert.equal(c.store.getState().openProject(c.projectId).nodes[1].title, "during");
+    assert.deepEqual(removed, ["image:0"]);
+    assert.equal(c.errors.length, 1);
+});
+
+test("a deleted split preview cannot return when its upload finishes", async () => {
+    const { c, removed, finish } = await splitFixture();
+    c.deleteNodes(new Set([c.nodes[2].id]));
+    await finish();
+    const saved = c.store.getState().openProject(c.projectId);
+    assert.equal(saved.nodes.length, 3);
+    assert.equal(saved.nodes[2].metadata.storageKey, "image:1");
+    assert.equal(saved.connections.length, 1);
+    assert.deepEqual(removed, ["image:0"]);
+});
+
+test("restoring a snapshot detaches all split uploads and keeps previews out of undo", async () => {
+    const { c, snapshot, removed, finish } = await splitFixture();
+    c.handleRestoreSnapshot(snapshot);
+    await c.confirm.onOk();
+    await finish();
+    assert.equal(c.nodes.length, 1);
+    assert.deepEqual(removed, ["image:0", "image:1"]);
+    c.undoCanvas();
+    assert.equal(c.nodes.length, 2);
+    assert.equal(c.connections.length, 0);
+});
 
 test("duplicating and deleting a batch leaves the original children and links intact", async () => {
     const { c, requests, start } = batchFixture();

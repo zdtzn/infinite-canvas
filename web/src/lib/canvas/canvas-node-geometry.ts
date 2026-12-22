@@ -1,4 +1,4 @@
-import { CanvasNodeType, type CanvasConnection, type CanvasNodeData, type ConnectionHandle, type ViewportTransform } from "@/types/canvas";
+import { CanvasNodeType, MIN_CANVAS_SCALE, type CanvasConnection, type CanvasNodeData, type ConnectionHandle, type ViewportTransform } from "@/types/canvas";
 import { getGroupResourceNodes } from "./canvas-resource-references";
 
 export type FocusFrame = { above?: number; below?: number; bottomInset?: number };
@@ -11,7 +11,7 @@ export function focusViewportForNode(node: Pick<CanvasNodeData, "position" | "wi
     const below = Math.max(0, frame.below ?? 0);
     const usableHeight = Math.max(0, size.height - (frame.bottomInset ?? 0));
     const verticalRoom = Math.min(usableHeight * 0.92 - above - below, usableHeight - minTop - below);
-    const k = Math.min(Math.max(Math.min((size.width * 0.6) / node.width, (size.height * 0.6) / node.height, verticalRoom / node.height), 0.05), 1);
+    const k = Math.min(Math.max(Math.min((size.width * 0.6) / node.width, (size.height * 0.6) / node.height, verticalRoom / node.height), MIN_CANVAS_SCALE), 1);
     const slack = usableHeight - above - node.height * k - below;
     const top = Math.max(minTop, slack * (below > 0 && slack > 0 ? 0.75 : 0.5) + above);
     return { x: size.width / 2 - (node.position.x + node.width / 2) * k, y: top - node.position.y * k, k };

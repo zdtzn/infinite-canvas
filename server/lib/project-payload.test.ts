@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { isSafeRecordId, isValidProjectPayload } from "./project-payload";
+import { canvasBranchTitle } from "../../shared/canvas-project-title";
 
 describe("project payload validation", () => {
     const project = {
@@ -12,6 +13,15 @@ describe("project payload validation", () => {
 
     test("accepts stable project graphs", () => {
         expect(isValidProjectPayload(project, "project-1")).toBe(true);
+    });
+
+    test("branch names fit the project limit and never split an emoji", () => {
+        for (const name of ["画".repeat(160), "画".repeat(149) + "🎨", "画".repeat(154) + "🎨"]) {
+            const title = canvasBranchTitle(name);
+            expect(title.endsWith(" · 分支")).toBe(true);
+            expect(isValidProjectPayload({ ...project, title }, project.id)).toBe(true);
+        }
+        expect(canvasBranchTitle("山水")).toBe("山水 · 分支");
     });
 
     test("persists a canvas plugin node and a connection to the generated image", () => {

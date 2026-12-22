@@ -73,7 +73,7 @@ import {
     resolvePromptOptimizationTarget,
 } from "./lib/prompt-optimizer";
 import { isValidProjectPayload } from "./lib/project-payload";
-import { canvasProjectTitleError } from "../shared/canvas-project-title";
+import { canvasBranchTitle, canvasProjectTitleError } from "../shared/canvas-project-title";
 import { buildSadaiImageRequestOptions, isSadaiImage25Channel, isSadaiImage26Channel, isSadaiImage2Channel, isSadaiUrlResultChannel, sadaiImageBaseUrl, sadaiUrl26Enabled } from "./lib/sadai-image";
 import { hasSadaiAsyncTask, SadaiTaskHttpError, submitSadaiAsyncTask, waitForSadaiAsyncTask } from "./lib/sadai-async";
 import { createSqliteBackupManager } from "./lib/sqlite-backup";
@@ -131,6 +131,8 @@ const MAX_UPSTREAM_INLINE_IMAGE_JSON_BYTES = Math.max(MAX_UPSTREAM_JSON_BYTES, M
 const MAX_PROMPT_PROXY_BYTES = 20 * 1024 * 1024;
 const MAX_PROXY_BODY_BYTES = 33 * 1024 * 1024;
 const MAX_PROMPT_CHARS = Math.max(1_000, positiveInt(process.env.MAX_PROMPT_CHARS, 20_000));
+// Stored documents are replaced on every save. Cache only the size of each immutable version.
+const projectSizes = new WeakMap<Record<string, unknown>, number>();
 const MAX_PROJECTS_PER_USER = Math.max(10, positiveInt(process.env.MAX_PROJECTS_PER_USER, 100));
 const MAX_PROJECT_BYTES_PER_USER = Math.max(8 * 1024 * 1024, positiveInt(process.env.MAX_PROJECT_BYTES_PER_USER, 128 * 1024 * 1024));
 const MIN_FREE_DISK_BYTES = Math.max(64 * 1024 * 1024, positiveInt(process.env.MIN_FREE_DISK_BYTES, 512 * 1024 * 1024));
@@ -4528,7 +4530,7 @@ async function saveProject(request: Request, session: SessionPayload, id: string
     const body = await readJson<{
         project?: Record<string, unknown>;
         revision?: number;
-    }>(request, 8 * 1024 * 1024);
+    }>(request, MAX_JSON_BYTES);
     const title = body.project?.title;
     if (!isValidProjectPayload(body.project, id)) throw new HttpError(400, (typeof title === "string" && canvasProjectTitleError(title)) || "项目数据无效");
     const projects = (state.projects[session.userId] ||= {});
@@ -4553,25 +4555,11 @@ async function saveProject(request: Request, session: SessionPayload, id: string
             },
             409,
         );
-    const projectBytes = Buffer.byteLength(JSON.stringify(body.project), "utf8");
-    if (projectBytes > MAX_JSON_BYTES) throw new HttpError(413, "单个画布数据不能超过 8 MB");
-    if (!current && Object.keys(projects).length >= MAX_PROJECTS_PER_USER) throw new HttpError(413, `每个用户最多保存 ${MAX_PROJECTS_PER_USER} 个画布`);
-    const currentBytes = current ? Buffer.byteLength(JSON.stringify(current.project), "utf8") : 0;
-    const totalBytes = Object.values(projects).reduce((total, item) => total + Buffer.byteLength(JSON.stringify(item.project), "utf8"), 0);
-    if (totalBytes - currentBytes + projectBytes > MAX_PROJECT_BYTES_PER_USER) throw new HttpError(413, `个人画布数据总量不能超过 ${Math.floor(MAX_PROJECT_BYTES_PER_USER / 1024 / 1024)} MB`);
-    assertDiskCapacity(Math.max(0, projectBytes - currentBytes));
-    const next = {
-        project: body.project,
-        revision: (current?.revision || 0) + 1,
-        updatedAt: Date.now(),
-    };
-    appDatabase.saveProject(session.userId, id, next);
-    projects[id] = next;
-    return json(next);
+    return json(persistProject(session.userId, id, body.project));
 }
 
 async function branchProject(request: Request, session: SessionPayload, sourceId: string) {
-    const body = await readJson<{ project?: Record<string, unknown>; revision?: number }>(request, 8 * 1024 * 1024);
+    const body = await readJson<{ project?: Record<string, unknown>; revision?: number }>(request, MAX_JSON_BYTES);
     const projects = (state.projects[session.userId] ||= {});
     const source = projects[sourceId];
     if (!source) throw new HttpError(404, "源画布不存在");
@@ -4581,25 +4569,39 @@ async function branchProject(request: Request, session: SessionPayload, sourceId
         }
         if (!isValidProjectPayload(body.project, sourceId)) throw new HttpError(400, "源画布数据无效");
     }
-    if (Object.keys(projects).length >= MAX_PROJECTS_PER_USER) throw new HttpError(413, `每个用户最多保存 ${MAX_PROJECTS_PER_USER} 个画布`);
     const branchId = randomUUID();
-    const branchProject = JSON.parse(JSON.stringify(body.project || source.project)) as Record<string, unknown>;
-    const sourceTitle = String(branchProject.title || "未命名画布").trim() || "未命名画布";
+    const branchProject = { ...(body.project || source.project) };
     branchProject.id = branchId;
-    branchProject.title = `${sourceTitle.slice(0, 150)} · 分支`;
-    branchProject.createdAt = new Date().toISOString();
-    branchProject.updatedAt = new Date().toISOString();
+    branchProject.title = canvasBranchTitle(String(branchProject.title || ""));
+    branchProject.createdAt = branchProject.updatedAt = new Date().toISOString();
     delete branchProject.serverRevision;
     if (!isValidProjectPayload(branchProject, branchId)) throw new HttpError(400, "分支数据无效");
-    const projectBytes = Buffer.byteLength(JSON.stringify(branchProject), "utf8");
-    if (projectBytes > MAX_JSON_BYTES) throw new HttpError(413, "单个画布数据不能超过 8 MB");
-    const totalBytes = Object.values(projects).reduce((total, item) => total + Buffer.byteLength(JSON.stringify(item.project), "utf8"), 0);
-    if (totalBytes + projectBytes > MAX_PROJECT_BYTES_PER_USER) throw new HttpError(413, `个人画布数据总量不能超过 ${Math.floor(MAX_PROJECT_BYTES_PER_USER / 1024 / 1024)} MB`);
-    assertDiskCapacity(projectBytes);
-    const next = { project: branchProject, revision: 1, updatedAt: Date.now() };
-    appDatabase.saveProject(session.userId, branchId, next);
-    projects[branchId] = next;
-    return json(next, 201);
+    return json(persistProject(session.userId, branchId, branchProject), 201);
+}
+
+function projectBytes(project: Record<string, unknown>) {
+    const cached = projectSizes.get(project);
+    if (cached !== undefined) return cached;
+    const bytes = Buffer.byteLength(JSON.stringify(project), "utf8");
+    projectSizes.set(project, bytes);
+    return bytes;
+}
+
+function persistProject(userId: string, id: string, project: Record<string, unknown>) {
+    const projects = state.projects[userId];
+    const current = projects[id];
+    const bytes = projectBytes(project);
+    if (bytes > MAX_JSON_BYTES) throw new HttpError(413, "单个画布数据不能超过 8 MB");
+    const stored = Object.values(projects);
+    if (!current && stored.length >= MAX_PROJECTS_PER_USER) throw new HttpError(413, `每个用户最多保存 ${MAX_PROJECTS_PER_USER} 个画布`);
+    const delta = bytes - (current ? projectBytes(current.project) : 0);
+    const total = stored.reduce((sum, item) => sum + projectBytes(item.project), delta);
+    if (total > MAX_PROJECT_BYTES_PER_USER) throw new HttpError(413, `个人画布数据总量不能超过 ${Math.floor(MAX_PROJECT_BYTES_PER_USER / 1024 / 1024)} MB`);
+    assertDiskCapacity(Math.max(0, delta));
+    const next = { project, revision: (current?.revision || 0) + 1, updatedAt: Date.now() };
+    appDatabase.saveProject(userId, id, next);
+    projects[id] = next;
+    return next;
 }
 
 function deleteProject(url: URL, session: SessionPayload, id: string) {

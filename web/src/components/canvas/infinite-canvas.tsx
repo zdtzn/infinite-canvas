@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { canvasThemes, type CanvasBackgroundMode } from "@/lib/canvas-theme";
 import { shouldDeselectAfterCanvasPan, shouldStartCanvasPan } from "@/lib/canvas/canvas-interaction";
 import { useThemeStore } from "@/stores/use-theme-store";
-import type { ViewportTransform } from "@/types/canvas";
+import { MIN_CANVAS_SCALE, type ViewportTransform } from "@/types/canvas";
 import { shouldStopCanvasPan } from "@/lib/canvas/canvas-shortcuts";
 
 type InfiniteCanvasProps = {
@@ -112,7 +112,7 @@ export function InfiniteCanvas({
 
         const delta = -event.deltaY;
         const factor = Math.pow(1.1, delta / 100);
-        const newScale = Math.min(Math.max(viewport.k * factor, 0.05), 5);
+        const newScale = Math.min(Math.max(viewport.k * factor, MIN_CANVAS_SCALE), 5);
         const rect = containerRef.current?.getBoundingClientRect();
         if (!rect) return;
 
@@ -211,7 +211,7 @@ export function InfiniteCanvas({
                     const centerX = (first.x + second.x) / 2;
                     const centerY = (first.y + second.y) / 2;
                     const distance = Math.max(1, Math.hypot(second.x - first.x, second.y - first.y));
-                    const newScale = Math.min(Math.max(pinch.initialScale * (distance / pinch.initialDistance), 0.05), 5);
+                    const newScale = Math.min(Math.max(pinch.initialScale * (distance / pinch.initialDistance), MIN_CANVAS_SCALE), 5);
                     const rect = containerRef.current?.getBoundingClientRect();
                     if (rect) {
                         nextViewportRef.current = {

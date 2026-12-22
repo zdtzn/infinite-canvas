@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { canvasProjectAvailability, canvasProjectPayload, normalizeCanvasProject, useCanvasStore } from "./use-canvas-store";
+import { canvasProjectAvailability, canvasProjectPayload, normalizeCanvasProject, sameCanvasProjectVersion, useCanvasStore } from "./use-canvas-store";
 
 describe("canvas deep link entry", () => {
     const empty = { hydrated: true, ownerUserId: "alice", projects: [], serverProjectsStatus: null };
@@ -106,6 +106,57 @@ describe("canvas project schema migration", () => {
 });
 
 describe("canvas saving", () => {
+    test("new and imported canvases get distinct local identities without inheriting cloud status", () => {
+        const before = useCanvasStore.getState();
+        try {
+            const id = before.createProject();
+            const source = before.openProject(id)!;
+            assert.equal(source.title, "未命名画布");
+            const copy = before.importProject({ ...source, title: "", serverRevision: 6, pendingSync: false, syncError: "old" });
+            const imported = before.openProject(copy)!;
+            assert.notEqual(id, copy);
+            assert.equal(imported.title, "导入画布");
+            assert.equal(imported.pendingSync, true);
+            assert.equal(imported.serverRevision, undefined);
+            assert.equal(imported.syncError, undefined);
+            assert.deepEqual(imported.viewport, source.viewport);
+        } finally {
+            useCanvasStore.setState(before);
+        }
+    });
+
+    test("replaying an unchanged cloud list leaves subscribers idle but applies sync status and deletion changes", () => {
+        const before = useCanvasStore.getState();
+        const project = normalizeCanvasProject({ id: "stable", pendingSync: false, serverRevision: 2 })!;
+        const deletion = { id: "gone", deletedAt: project.updatedAt, serverDeleted: true, serverRevision: 3 };
+        useCanvasStore.setState({ projects: [project], deletedProjects: [deletion] });
+        let changes = 0;
+        const stop = useCanvasStore.subscribe(() => changes++);
+        try {
+            const state = useCanvasStore.getState();
+            state.replaceProjects([structuredClone(project)], [{ ...deletion }]);
+            assert.equal(changes, 0);
+            state.replaceProjects([{ ...project, serverRevision: 3 }]);
+            assert.equal(state.openProject(project.id)?.serverRevision, 3);
+            state.replaceProjects([project], [{ ...deletion, id: project.id }]);
+            assert.equal(state.openProject(project.id), null);
+            assert.equal(changes, 2);
+        } finally {
+            stop();
+            useCanvasStore.setState(before);
+        }
+    });
+
+    test("cloud round trips preserve the editor's 5% zoom and intermediate snapshot scales", () => {
+        const project = normalizeCanvasProject({ id: "wide", snapshots: [{ id: "overview" }] })!;
+        project.viewport = { x: 220, y: -50, k: 0.05 };
+        project.snapshots[0].viewport = { x: -120, y: 47, k: 0.08 };
+        const restored = normalizeCanvasProject(JSON.parse(JSON.stringify(canvasProjectPayload(project))))!;
+        assert.deepEqual(restored.viewport, project.viewport);
+        assert.deepEqual(restored.snapshots[0].viewport, project.snapshots[0].viewport);
+        assert.ok(sameCanvasProjectVersion(project, restored));
+    });
+
     test("retains a rejected draft and clears the saved error only for a new edit or explicit retry", () => {
         const before = useCanvasStore.getState();
         try {

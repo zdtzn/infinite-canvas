@@ -1,6 +1,11 @@
 import { shallow } from "zustand/shallow";
 import type { CanvasConnection, CanvasNodeData } from "@/types/canvas";
 
+// Canvas lists are ordered. Compare references directly instead of building two Maps per edit.
+export function sameCanvasItems<T>(left: T[], right: T[]) {
+    return left === right || (left.length === right.length && left.every((item, index) => item === right[index]));
+}
+
 export function canvasDocumentDuringUploads(nodes: CanvasNodeData[], connections: CanvasConnection[], pending: ReadonlyMap<string, { previousNode?: CanvasNodeData }>) {
     if (!pending.size) return { nodes, connections };
     const durableNodes = nodes.flatMap((node) => {
@@ -28,7 +33,7 @@ export function createCanvasDocumentNodes() {
             if (old && shallow({ ...node, metadata: undefined }, { ...old, metadata: undefined }) && shallow(metadata, old.metadata || {})) return old;
             return node.metadata && "generationProgress" in node.metadata ? { ...node, metadata } : node;
         });
-        if (next.length === previous.length && next.every((node, index) => node === previous[index])) return previous;
-        return (previous = next.every((node, index) => node === nodes[index]) ? nodes : next);
+        if (sameCanvasItems(next, previous)) return previous;
+        return (previous = sameCanvasItems(next, nodes) ? nodes : next);
     };
 }

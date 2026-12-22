@@ -7,6 +7,8 @@ export type Position = {
     y: number;
 };
 
+export const MIN_CANVAS_SCALE = 0.05;
+
 export type ViewportTransform = {
     x: number;
     y: number;
