@@ -1,3 +1,4 @@
+import { useConfigStore } from "@/stores/use-config-store";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { ChevronRight, Copy, Download, Group, Image as ImageIcon, LoaderCircle, Music2, Puzzle, RefreshCw, Star, Trash2, Video } from "lucide-react";
@@ -846,8 +847,9 @@ function ImageContent({
     const isBatchChild = Boolean(node.metadata?.batchRootId);
     const [previewSize, setPreviewSize] = useState<{ url: string; edge: number } | null>(null);
     const [failedPreview, setFailedPreview] = useState<string | null>(null);
+    const alwaysOriginal = useConfigStore(state => state.config.canvasAlwaysOriginal);
     const previewUrl = node.metadata?.thumbnailUrl;
-    const imageSource = canvasImageDisplaySource(failedPreview === previewUrl ? { ...node.metadata, thumbnailUrl: undefined } : node.metadata, {
+    const imageSource = canvasImageDisplaySource((alwaysOriginal && node.metadata?.content) || failedPreview === previewUrl ? { ...node.metadata, thumbnailUrl: undefined } : node.metadata, {
         width: node.width,
         height: node.height,
         scale,

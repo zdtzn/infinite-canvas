@@ -1,3 +1,4 @@
+import { waitForTaskPoll } from "@/services/task-poll";
 import { createStore } from "zustand/vanilla";
 import { createVideoLog, isActiveVideoTask, videoTaskPhase, type GeneratedVideo, type VideoGenerationLog, type VideoSnapshot } from "./video-task-model";
 import { queryVideoTask } from "@/pages/video/query-task";
@@ -191,7 +192,7 @@ export function createVideoTaskRuntime(deps: Dependencies) {
                     return;
                 }
                 if (attempt === 119) throw new Error("本轮查询已结束，结果尚未确认");
-                await wait(log.task!.provider === "seedance" ? 5000 : 2500, signal);
+                await (deps.wait || waitForTaskPoll)(log.task!.provider === "seedance" ? 5000 : 2500, signal);
             }
         } catch (error) {
             if (!current() || signal.aborted) return;

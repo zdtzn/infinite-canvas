@@ -1,3 +1,4 @@
+import { waitForTaskPoll } from "@/services/task-poll";
 import { nanoid } from "nanoid";
 import type { AnnouncementStyle } from "@/lib/announcement-style";
 import { createInFlightReads } from "@/lib/in-flight";
@@ -775,7 +776,9 @@ export async function waitForServerJob(id: string, options?: { signal?: AbortSig
             if (!temporary) throw error;
             report(progress?.phase, true, progress?.previewImage);
             // Retry only this read. A disconnected client must never resubmit paid work.
-            await abortableSleep(Math.min(800 * 2 ** Math.min(connectionFailures++, 4), 10_000), options?.signal);
+            const delay = Math.min(800 * 2 ** Math.min(connectionFailures++, 4), 10_000);
+            // Never bypass a provider's rate-limit backoff on focus.
+            await (error instanceof ServerTransportError ? waitForTaskPoll : abortableSleep)(delay, options?.signal);
             continue;
         }
         options?.signal?.throwIfAborted();
@@ -797,7 +800,7 @@ export async function waitForServerJob(id: string, options?: { signal?: AbortSig
         }
         if (job.status === "failed") throw new Error(`${friendlyErrorMessage(job.error || "生成失败")}（任务编号 ${job.id.slice(0, 12)}）`);
         if (job.status === "canceled") throw new DOMException("Aborted", "AbortError");
-        await abortableSleep(job.status === "queued" ? 1200 : 1800, options?.signal);
+        await waitForTaskPoll(job.status === "queued" ? 1200 : 1800, options?.signal);
     }
 }
 

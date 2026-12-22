@@ -1,3 +1,4 @@
+import { waitForTaskPoll } from "@/services/task-poll";
 import axios from "axios";
 import { nanoid } from "nanoid";
 
@@ -57,7 +58,7 @@ export async function requestVideoGeneration(config: AiConfig, prompt: string, r
         if (state.status === "completed") return { ...state.result, ownerUserId: expectedUserId };
         if (state.status === "failed") throw Object.assign(new Error(state.error), { name: "VideoTaskFailed" });
         if (attempt === 119) throw new Error(`${task.provider === "seedance" ? "Seedance " : ""}视频生成超时，请稍后重试`);
-        await delay(delayMs, options?.signal);
+        await waitForTaskPoll(delayMs, options?.signal);
     }
     throw new Error("视频生成超时，请稍后重试");
 }
@@ -436,24 +437,6 @@ async function assertVideoBlob(blob: Blob) {
 
 function isPublicMediaUrl(value: string) {
     return /^https?:\/\//i.test(value || "");
-}
-
-function delay(ms: number, signal?: AbortSignal) {
-    return new Promise<void>((resolve, reject) => {
-        if (signal?.aborted) {
-            reject(new DOMException("Aborted", "AbortError"));
-            return;
-        }
-        const timer = setTimeout(resolve, ms);
-        signal?.addEventListener(
-            "abort",
-            () => {
-                clearTimeout(timer);
-                reject(new DOMException("Aborted", "AbortError"));
-            },
-            { once: true },
-        );
-    });
 }
 
 function blobToDataUrl(blob: Blob) {

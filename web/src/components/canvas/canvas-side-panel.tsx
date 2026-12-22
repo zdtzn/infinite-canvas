@@ -1,3 +1,4 @@
+import { normalizeMediaFile } from "@/lib/canvas/media-file";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { App, Empty, Input, Popconfirm, Select, Tag } from "antd";
@@ -487,7 +488,7 @@ const CanvasAssetsTab = memo(function CanvasAssetsTab({ onInsert, theme }: { onI
     const groups = useMemo(() => ASSET_GROUPS.map((group) => ({ ...group, items: filtered.filter((asset) => asset.kind === group.kind) })).filter((group) => group.items.length > 0), [filtered]);
 
     const handleFiles = async (fileList: FileList | null) => {
-        const files = Array.from(fileList || []);
+        const files = Array.from(fileList || [], normalizeMediaFile);
         if (!files.length) return;
         setUploading(true);
         const hide = message.loading("正在加入藏卷阁…", 0);

@@ -2,7 +2,8 @@ import { Check, Download, Pencil, Trash2, X } from "lucide-react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { App, Button, Input } from "antd";
 
-import { useCanvasStore, type CanvasProject } from "@/stores/canvas/use-canvas-store";
+import { latestCanvasForList } from "@/pages/canvas/hooks/use-canvas-project-lock";
+import { type CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { useCanvasUiStore } from "@/stores/canvas/use-canvas-ui-store";
 import { preloadRoute } from "@/lib/route-loaders";
 import { hasAgentUrlBootstrap } from "@/lib/agent/agent-url-bootstrap";
@@ -12,7 +13,6 @@ export function CanvasProjectCard({ project }: { project: CanvasProject }) {
     const location = useLocation();
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
-    const renameProject = useCanvasStore((state) => state.renameProject);
     const selectedIds = useCanvasUiStore((state) => state.selectedProjectIds);
     const editingId = useCanvasUiStore((state) => state.editingProjectId);
     const editingTitle = useCanvasUiStore((state) => state.editingProjectTitle);
@@ -28,17 +28,22 @@ export function CanvasProjectCard({ project }: { project: CanvasProject }) {
         const agentHash = hasAgentUrlBootstrap(location.hash) ? location.hash : "";
         navigate(`/canvas/${project.id}${searchParams.toString() ? `?${searchParams.toString()}` : ""}${agentHash}`, { replace: Boolean(agentHash) });
     };
-    const saveTitle = () => {
-        const error = renameProject(project.id, editingTitle);
-        if (error) {
-            message.warning({ key: `canvas-title-${project.id}`, content: error });
-            return;
+    const saveTitle = async () => {
+        try {
+            await latestCanvasForList(project.id, editingTitle);
+            if (useCanvasUiStore.getState().editingProjectId === project.id) stopEditing();
+        } catch (error) {
+            message.warning(error instanceof Error ? error.message : "重命名失败，请重试");
         }
-        stopEditing();
     };
     const exportProject = async () => {
-        const { exportCanvasProjects } = await import("@/lib/canvas/canvas-export");
-        await exportCanvasProjects([project], project.title || "无限画布");
+        try {
+            const { exportCanvasProjects } = await import("@/lib/canvas/canvas-export");
+            const latest = await latestCanvasForList(project.id);
+            await exportCanvasProjects([latest], latest.title);
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "导出失败，请重试");
+        }
     };
 
     return (

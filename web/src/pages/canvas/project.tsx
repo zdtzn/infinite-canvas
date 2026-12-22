@@ -1,4 +1,7 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { waitForTaskPoll } from "@/services/task-poll";
+import { normalizeMediaFile } from "@/lib/canvas/media-file";
+import { readRecoveries, saveCanvasRecovery, type RecoveryReason } from "@/lib/canvas/canvas-recovery";
+import { Suspense, useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent as ReactChangeEvent, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -18,6 +21,7 @@ import { nanoid } from "nanoid";
 import { getDataUrlByteSize, readImageMeta } from "@/lib/image-utils";
 import { friendlyErrorMessage, isImageSubmissionUnconfirmed, userFacingErrorMessage } from "@/lib/friendly-error";
 import { canvasThemes, type CanvasBackgroundMode } from "@/lib/canvas-theme";
+import { prepareAlignment, type AlignmentGuide } from "@/lib/canvas/alignment-guides";
 import { collectMovableCanvasNodeIds } from "@/lib/canvas/canvas-interaction";
 import { canvasGroupShortcut } from "@/lib/canvas/canvas-shortcuts";
 import { mediaResultPosition } from "@/lib/canvas/media-result-position";
@@ -52,7 +56,7 @@ import { useAgentStore } from "@/stores/use-agent-store";
 import { hasAgentUrlBootstrap } from "@/lib/agent/agent-url-bootstrap";
 import { resolveImageModelSettings } from "@/stores/image-model-settings";
 import { resolveImageSlotConcurrency } from "@/stores/model-capabilities";
-import { canvasProjectAvailability, canvasProjectPayload, finishCanvasTabEdits, flushCanvasPersistence, loadCanvasTabDraft, normalizeCanvasProject, useCanvasStore, type CanvasProjectSnapshot } from "@/stores/canvas/use-canvas-store";
+import { canvasLocalSaveStatus, subscribeCanvasPersistence, canvasProjectAvailability, canvasProjectPayload, finishCanvasTabEdits, flushCanvasPersistence, loadCanvasTabDraft, normalizeCanvasProject, useCanvasStore, type CanvasProjectSnapshot } from "@/stores/canvas/use-canvas-store";
 import { useAgentBridge } from "@/pages/canvas/hooks/use-agent-bridge";
 import { usePluginHost } from "@/pages/canvas/hooks/use-plugin-host";
 import { getNodeReferenceTargetId, isCanvasReferenceNode, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
@@ -79,7 +83,8 @@ import {
     normalizeConnection,
     snapNodesIntoGroup,
 } from "@/lib/canvas/canvas-node-geometry";
-import { copiedCanvasMetadata, copyInboundConnections } from "@/lib/canvas/canvas-clipboard";
+import { rememberCanvas } from "@/lib/canvas/recent-project";
+import { canvasCopySelection, copiedCanvasMetadata, copyInboundConnections } from "@/lib/canvas/canvas-clipboard";
 import {
     audioExtension,
     assertCanvasVideoTaskOwner,
@@ -374,7 +379,9 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
     const didInitialCenterRef = useRef(false);
     const rafRef = useRef<number | null>(null);
     const nodeDraggingRef = useRef(false);
+    const [guides, setGuides] = useState<AlignmentGuide[]>([]);
     const dragRef = useRef<{
+        align?: ReturnType<typeof prepareAlignment>;
         isDraggingNode: boolean;
         hasMoved: boolean;
         startX: number;
@@ -405,6 +412,21 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
     const deleteProjects = useCanvasStore((state) => state.deleteProjects);
     const currentProject = useCanvasStore((state) => state.projects.find((project) => project.id === projectId));
     const snapshots = currentProject?.snapshots || [];
+    const localSave = useSyncExternalStore(subscribeCanvasPersistence, canvasLocalSaveStatus, canvasLocalSaveStatus);
+    const [recoveries, setRecoveries] = useState<CanvasProjectSnapshot[] | null>(null);
+    const [savingRecovery, setSavingRecovery] = useState(false);
+    const showRecoveries = async () => {
+        try {
+            const items = await readRecoveries(toolUserId, projectId);
+            if (canPersistCanvas()) setRecoveries(items);
+        } catch { message.error("无法读取本机恢复点，请检查浏览器存储权限"); }
+    };
+    const restoreCopy = (snapshot: CanvasProjectSnapshot) => {
+        if (!canPersistCanvas()) return;
+        const title = (currentProject?.title || "画布").slice(0, 112).replace(/\p{Cs}$/u, "");
+        const id = importProject({ ...snapshot, title: `${title} · 恢复副本`, createdAt: new Date().toISOString() });
+        navigate(`/canvas/${id}`);
+    };
     const colorTheme = useThemeStore((state) => state.theme);
     const canvasBackdropEnabled = useThemeStore((state) => state.canvasBackdropEnabled);
     const setCanvasBackdropEnabled = useThemeStore((state) => state.setCanvasBackdropEnabled);
@@ -572,21 +594,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                 setNodes((current) => current.map((n) => (n.id === nodeId && n.metadata?.videoTask?.id === task.id ? { ...n, metadata: { ...n.metadata, videoTask: undefined, videoTaskBinding: undefined } } : n)));
                 throw new Error(state.error);
             }
-            await new Promise<void>((resolve, reject) => {
-                const abort = () => {
-                    clearTimeout(timer);
-                    reject(new DOMException("Aborted", "AbortError"));
-                };
-                const timer = setTimeout(
-                    () => {
-                        signal.removeEventListener("abort", abort);
-                        resolve();
-                    },
-                    task.provider === "seedance" ? 5000 : 2500,
-                );
-                signal.addEventListener("abort", abort, { once: true });
-                if (signal.aborted) abort();
-            });
+            await waitForTaskPoll(task.provider === "seedance" ? 5000 : 2500, signal);
         }
         throw new Error("视频仍未完成，可稍后获取任务结果");
     }, []);
@@ -899,14 +907,29 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
     }, [getDocumentNodes, openProject, projectId, resumeCanvasImageJob]);
 
     useEffect(() => {
+        if (projectLoaded) rememberCanvas(useCanvasStore.getState().ownerUserId, projectId);
+    }, [projectId, projectLoaded]);
+
+    useEffect(() => {
         if (!projectLoaded || !["new", "recent", "choose"].includes(searchParams.get("mode") || "")) return;
         if (hasAgentUrlBootstrap(window.location.hash)) return;
         const agent = useAgentStore.getState();
         if (!agent.enabled && !agent.fragmentBootstrap) openAgentPanel();
     }, [fragmentBootstrap, localAgentEnabled, openAgentPanel, projectLoaded, searchParams]);
 
-    useEffect(() => {
-        if (!projectLoaded || applyingHistoryRef.current || isNodeDragging || pendingImageUploadsRef.current.size) {
+    const commitHistory = useCallback(() => {
+        if (historyCommitTimerRef.current) clearTimeout(historyCommitTimerRef.current);
+        historyCommitTimerRef.current = null;
+        const last = lastHistoryRef.current;
+        if (!last || pendingImageUploadsRef.current.size) return;
+        historyRef.current.past = [...historyRef.current.past.slice(-49), last];
+        historyRef.current.future = [];
+        lastHistoryRef.current = createHistoryEntry();
+        setHistoryState({ canUndo: true, canRedo: false });
+    }, [createHistoryEntry]);
+
+    useLayoutEffect(() => {
+        if (!projectLoaded || applyingHistoryRef.current || isNodeDragging || isNodeResizing || pendingImageUploadsRef.current.size) {
             if (pendingImageUploadsRef.current.size && historyCommitTimerRef.current) {
                 clearTimeout(historyCommitTimerRef.current);
                 historyCommitTimerRef.current = null;
@@ -926,20 +949,13 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
             return;
 
         if (historyCommitTimerRef.current) clearTimeout(historyCommitTimerRef.current);
-        historyCommitTimerRef.current = setTimeout(() => {
-            if (pendingImageUploadsRef.current.size) {
-                historyCommitTimerRef.current = null;
-                return;
-            }
-            const current = createHistoryEntry();
-            const last = lastHistoryRef.current;
-            if (!last) return;
-            historyRef.current.past = [...historyRef.current.past.slice(-49), last];
-            historyRef.current.future = [];
-            setHistoryState({ canUndo: true, canRedo: false });
-            lastHistoryRef.current = current;
-            historyCommitTimerRef.current = null;
-        }, 180);
+        // Only coalesce typing. Discrete canvas operations are immediately undoable.
+        const typing = typeof document !== "undefined" && document.activeElement?.matches('textarea, input, [contenteditable="true"]');
+        if (!typing) {
+            commitHistory();
+            return;
+        }
+        historyCommitTimerRef.current = setTimeout(commitHistory, 180);
 
         return () => {
             if (historyCommitTimerRef.current) {
@@ -947,7 +963,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                 historyCommitTimerRef.current = null;
             }
         };
-    }, [activeChatId, backgroundMode, chatSessions, connections, createHistoryEntry, documentNodes, isNodeDragging, projectLoaded, showImageInfo]);
+    }, [activeChatId, backgroundMode, chatSessions, commitHistory, connections, createHistoryEntry, documentNodes, isNodeDragging, isNodeResizing, projectLoaded, showImageInfo]);
 
     useLayoutEffect(() => {
         if (!projectLoaded || isNodeDragging || !canPersistCanvas()) return;
@@ -1322,7 +1338,11 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                           count: getGenerationCount(effectiveConfig.canvasImageCount || effectiveConfig.count),
                           textCount: 1,
                       }
-                    : undefined;
+                    : type === CanvasNodeType.Video
+                      ? { size: effectiveConfig.canvasVideoRatio || effectiveConfig.size, seconds: effectiveConfig.videoSeconds, vquality: effectiveConfig.vquality }
+                      : type === CanvasNodeType.Image
+                        ? { size: effectiveConfig.size, quality: effectiveConfig.quality, imageOutputFormat: effectiveConfig.imageOutputFormat }
+                        : undefined;
             const newNode = createCanvasNode(type, targetPosition, configMetadata);
 
             setNodes((prev) => [...prev, newNode]);
@@ -1341,7 +1361,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                     : isBuiltinType(type) && type !== CanvasNodeType.Text && type !== CanvasNodeType.Audio && type !== CanvasNodeType.Group;
             if (wantsPanel) setDialogNodeId(newNode.id);
         },
-        [effectiveConfig.canvasImageCount, effectiveConfig.count, effectiveConfig.imageModel, effectiveConfig.model, effectiveConfig.size, getCanvasCenter],
+        [effectiveConfig, getCanvasCenter],
     );
 
     const deleteNodes = useCallback(
@@ -1448,7 +1468,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
     const duplicateNode = useCallback((nodeId: string) => {
         const source = nodesRef.current.find((node) => node.id === nodeId);
         if (!source || source.metadata?.uploading) return;
-        const originals = nodesRef.current.filter((node) => node.id === nodeId || node.metadata?.batchRootId === nodeId);
+        const originals = canvasCopySelection(nodesRef.current, new Set([nodeId]));
         const idMap = new Map(originals.map((node) => [node.id, nanoid()]));
         const copies = originals.map((node) => ({
             ...node, id: idMap.get(node.id)!, title: `${node.title} Copy`,
@@ -1468,8 +1488,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
         const selectedIds = selectedNodeIdsRef.current;
         if (!selectedIds.size) return;
 
-        const copiedNodes = nodesRef.current
-            .filter((node) => (selectedIds.has(node.id) || Boolean(node.metadata?.batchRootId && selectedIds.has(node.metadata.batchRootId))) && !node.metadata?.uploading)
+        const copiedNodes = canvasCopySelection(nodesRef.current, selectedIds)
             .map((node) => ({
                 ...node,
                 position: { ...node.position },
@@ -1638,28 +1657,39 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
         setSelectedNodeIds(new Set());
         setSelectedConnectionId(null);
         setContextMenu(null);
-        setTimeout(() => {
-            lastHistoryRef.current = entry;
-            applyingHistoryRef.current = false;
-            setHistoryState({ canUndo: historyRef.current.past.length > 0, canRedo: historyRef.current.future.length > 0 });
-        });
+        lastHistoryRef.current = entry;
+        setHistoryState({ canUndo: historyRef.current.past.length > 0, canRedo: historyRef.current.future.length > 0 });
     }, [getDocumentNodes]);
 
+    useLayoutEffect(() => {
+        applyingHistoryRef.current = false;
+    });
+
     const undoCanvas = useCallback(() => {
+        if (pendingImageUploadsRef.current.size) {
+            message.info("请等图片上传结束后再操作");
+            return;
+        }
+        if (historyCommitTimerRef.current) commitHistory();
         const previous = historyRef.current.past.pop();
         const current = lastHistoryRef.current;
         if (!previous || !current) return;
         historyRef.current.future.push(current);
         applyHistory(previous);
-    }, [applyHistory]);
+    }, [applyHistory, commitHistory, message]);
 
     const redoCanvas = useCallback(() => {
+        if (pendingImageUploadsRef.current.size) {
+            message.info("请等图片上传结束后再操作");
+            return;
+        }
+        if (historyCommitTimerRef.current) return commitHistory();
         const next = historyRef.current.future.pop();
         const current = lastHistoryRef.current;
         if (!next || !current) return;
         historyRef.current.past.push(current);
         applyHistory(next);
-    }, [applyHistory]);
+    }, [applyHistory, commitHistory, message]);
 
     const createAndOpenProject = useCallback(() => {
         const id = createProject(`无限画布 ${useCanvasStore.getState().projects.length + 1}`);
@@ -1692,6 +1722,30 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
             hide();
         }
     }, [importProject, insertProject, message, navigate, projectId]);
+
+    const protectEdits = useCallback(async (reason: RecoveryReason) => {
+        if (!canPersistCanvas()) return false;
+        const project = useCanvasStore.getState().openProject(projectId);
+        if (!project) return false;
+        if (!project.nodes.length && !project.chatSessions.length) return true;
+        try {
+            await saveCanvasRecovery(toolUserId, { ...project, viewport: viewportRef.current }, reason);
+        } catch {
+            const confirmed = await modal.confirm({
+                title: "无法在本机创建恢复点",
+                content: "建议先取消并导出画布备份。继续操作后，当前内容可能无法恢复。",
+                okText: "仍然继续", okButtonProps: { danger: true }, cancelText: "取消",
+            });
+            if (!confirmed) return false;
+        }
+        if (!canPersistCanvas()) return false;
+        const latest = useCanvasStore.getState().openProject(projectId);
+        if (latest?.nodes !== project.nodes || latest.connections !== project.connections || latest.chatSessions !== project.chatSessions) {
+            message.warning("画布内容刚刚更新，请确认后再操作");
+            return false;
+        }
+        return true;
+    }, [canPersistCanvas, message, modal, projectId, toolUserId]);
 
     const handleCreateSnapshot = useCallback(() => {
         const durable = canvasDocumentDuringUploads(getDocumentNodes(nodesRef.current), connectionsRef.current, pendingImageUploadsRef.current);
@@ -1744,7 +1798,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                 onOk: async () => {
                     if (!toolSessionRef.current.active || toolSessionRef.current.projectId !== projectId) return;
                     const saved = useCanvasStore.getState().openProject(projectId)?.snapshots.find((item) => item.id === snapshot.id);
-                    if (!saved || !canPersistCanvas()) return;
+                    if (!saved || !canPersistCanvas() || !(await protectEdits("恢复快照前")) || !canPersistCanvas()) return;
                     const current = createHistoryEntry();
                     const before = { ...current, ...canvasDocumentDuringUploads(current.nodes, current.connections, pendingImageUploadsRef.current), viewport: viewportRef.current };
                     invalidateGeneration();
@@ -1801,7 +1855,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                 },
             });
         },
-        [cancelPendingImageUploads, canPersistCanvas, createHistoryEntry, getDocumentNodes, imageSaver, invalidateGeneration, message, modal, projectId, restoreSnapshot, resumeCanvasImageJob],
+        [cancelPendingImageUploads, canPersistCanvas, protectEdits, createHistoryEntry, getDocumentNodes, imageSaver, invalidateGeneration, message, modal, projectId, restoreSnapshot, resumeCanvasImageJob],
     );
 
     const deleteCurrentProject = useCallback(() => {
@@ -1820,7 +1874,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
             message.success("已导出当前画布");
         } catch (error) {
             console.error(error);
-            message.error("导出失败，请重试");
+            message.error(userFacingErrorMessage(error, "导出失败，请重试"));
         } finally {
             hide();
         }
@@ -1927,7 +1981,16 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
         setIsNodeDragging(true);
     }, []);
 
-    const finishNodeDrag = useCallback((clientX?: number, clientY?: number) => {
+    const dragOffset = useCallback((x: number, y: number, alt: boolean) => {
+        const drag = dragRef.current;
+        const k = viewportRef.current.k;
+        const dx = (x - drag.startX) / k, dy = (y - drag.startY) / k;
+        if (alt || !drag.hasMoved || useConfigStore.getState().config.canvasSnapGuides === false) return { dx, dy, guides: [] };
+        drag.align ??= prepareAlignment(nodesRef.current, drag.initialSelectedNodes);
+        return drag.align(dx, dy, k);
+    }, []);
+
+    const finishNodeDrag = useCallback((clientX?: number, clientY?: number, alt = false) => {
         if (rafRef.current) {
             cancelAnimationFrame(rafRef.current);
             rafRef.current = null;
@@ -1936,15 +1999,14 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
 
         const wasClick = !dragRef.current.hasMoved && dragRef.current.initialSelectedNodes.size === 1;
         const clickedNodeId = dragRef.current.initialSelectedNodes.keys().next().value;
-        const currentViewport = viewportRef.current;
-        const dx = clientX == null ? 0 : (clientX - dragRef.current.startX) / currentViewport.k;
-        const dy = clientY == null ? 0 : (clientY - dragRef.current.startY) / currentViewport.k;
+        setGuides([]);
         const initialPositions = dragRef.current.initialSelectedNodes;
 
         nodeDraggingRef.current = false;
         setIsNodeDragging(false);
         setDropTargetGroupId(null);
         if (dragRef.current.hasMoved && clientX != null && clientY != null) {
+            const { dx, dy } = dragOffset(clientX, clientY, alt);
             const movedIds = new Set(initialPositions.keys());
             setNodes((prev) => {
                 const moved = translateDraggedNodes(prev, initialPositions, dx, dy);
@@ -1959,6 +2021,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
             });
         }
 
+        dragRef.current.align = undefined;
         dragRef.current.isDraggingNode = false;
         dragRef.current.hasMoved = false;
         dragRef.current.initialSelectedNodes = new Map();
@@ -1981,22 +2044,21 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                 }
             }
         }
-    }, []);
+    }, [dragOffset]);
 
     const handleGlobalMouseMove = useCallback(
         (event: MouseEvent) => {
-            const currentViewport = viewportRef.current;
-
             if (dragRef.current.isDraggingNode) {
-                const dx = (event.clientX - dragRef.current.startX) / currentViewport.k;
-                const dy = (event.clientY - dragRef.current.startY) / currentViewport.k;
                 const initialPositions = dragRef.current.initialSelectedNodes;
                 if (Math.abs(event.clientX - dragRef.current.startX) > 3 || Math.abs(event.clientY - dragRef.current.startY) > 3) {
                     dragRef.current.hasMoved = true;
                 }
 
+                if (!dragRef.current.hasMoved) return;
                 if (rafRef.current) cancelAnimationFrame(rafRef.current);
                 rafRef.current = requestAnimationFrame(() => {
+                    const { dx, dy, guides } = dragOffset(event.clientX, event.clientY, event.altKey);
+                    setGuides(guides);
                     const movedIds = new Set(initialPositions.keys());
                     const currentNodes = nodesRef.current;
                     const previewNodes = translateDraggedNodes(currentNodes, initialPositions, dx, dy);
@@ -2014,11 +2076,12 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                 setMouseWorld(screenToCanvas(event.clientX, event.clientY));
             }
         },
-        [finishNodeDrag, getConnectionDropTarget, screenToCanvas],
+        [dragOffset, getConnectionDropTarget, screenToCanvas],
     );
 
     const handleGlobalPointerMove = useCallback(
         (event: PointerEvent) => {
+            if (dragRef.current.isDraggingNode && event.pointerType !== "mouse") return handleGlobalMouseMove(event);
             const currentSelection = selectionBoxRef.current;
             if (!currentSelection) return;
 
@@ -2048,12 +2111,12 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
             setSelectionBox(nextSelectionBox);
             setSelectedNodeIds(nextSelected);
         },
-        [screenToCanvas],
+        [handleGlobalMouseMove, screenToCanvas],
     );
 
     const handleGlobalMouseUp = useCallback(
         (event: MouseEvent) => {
-            finishNodeDrag(event.clientX, event.clientY);
+            finishNodeDrag(event.clientX, event.clientY, event.altKey);
 
             selectionBoxRef.current = null;
             setSelectionBox(null);
@@ -2078,7 +2141,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
     );
 
     useEffect(() => {
-        const handlePointerUp = (event: PointerEvent) => finishNodeDrag(event.clientX, event.clientY);
+        const handlePointerUp = (event: PointerEvent) => finishNodeDrag(event.clientX, event.clientY, event.altKey);
         const cancelNodeDrag = () => finishNodeDrag();
         window.addEventListener("mousemove", handleGlobalMouseMove);
         window.addEventListener("mouseup", handleGlobalMouseUp);
@@ -3076,7 +3139,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
 
     const handleImageInputChange = useCallback(
         async (event: ReactChangeEvent<HTMLInputElement>) => {
-            const files = Array.from(event.target.files || []).filter((file) => file.type.startsWith("image/") || file.type.startsWith("video/") || isAudioFile(file));
+            const files = Array.from(event.target.files || [], normalizeMediaFile).filter((file) => file.type.startsWith("image/") || file.type.startsWith("video/") || isAudioFile(file));
             const file = files[0];
             const target = uploadTargetRef.current;
             if (!file) {
@@ -3205,7 +3268,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
     const handleDrop = useCallback(
         (event: ReactDragEvent<HTMLDivElement>) => {
             event.preventDefault();
-            const files = Array.from(event.dataTransfer.files).filter((item) => item.type.startsWith("image/") || item.type.startsWith("video/") || isAudioFile(item));
+            const files = Array.from(event.dataTransfer.files, normalizeMediaFile).filter((item) => item.type.startsWith("image/") || item.type.startsWith("video/") || isAudioFile(item));
             if (!files.length) return;
 
             void createMediaFileNodes(files, screenToCanvas(event.clientX, event.clientY));
@@ -4168,8 +4231,8 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                         const draft = state.openProject(projectId);
                         if (draft?.syncError && canPersistCanvas()) state.setProjectSyncError(draft, undefined);
                     }}
-                    canUndo={historyState.canUndo}
-                    canRedo={historyState.canRedo}
+                    canUndo={historyState.canUndo && !pendingImageUploadsRef.current.size}
+                    canRedo={historyState.canRedo && !pendingImageUploadsRef.current.size}
                     onHome={() => navigate("/")}
                     onProjects={() => navigate("/canvas")}
                     onCreateProject={createAndOpenProject}
@@ -4180,6 +4243,10 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                     onOpenPlugins={PUBLIC_MODE ? undefined : () => setPluginManagerOpen(true)}
                     onUndo={undoCanvas}
                     onRedo={redoCanvas}
+                    saveStatus={localSave === "failed" ? "本机保存失败" : localSave === "saving" ? "本机保存中" :
+                        !PUBLIC_MODE ? "本机已保存" : currentProject?.syncError ? "同步失败" :
+                        currentProject?.pendingSync !== false ? "等待同步" : "云端已保存"}
+                    onOpenRecoveries={showRecoveries}
                     snapshots={snapshots}
                     onCreateSnapshot={handleCreateSnapshot}
                     onRestoreSnapshot={handleRestoreSnapshot}
@@ -4296,6 +4363,13 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                         {connectingParams ? <ActiveConnectionPath node={nodeById.get(connectingParams.nodeId)} handle={connectingParams} mouseWorld={mouseWorld} target={connectionTargetNodeId ? nodeById.get(connectionTargetNodeId) : undefined} /> : null}
                     </svg>
 
+                    {guides.length > 0 && (
+                        <svg aria-hidden="true" data-canvas-guides className="pointer-events-none absolute left-0 top-0 z-[80] size-px overflow-visible" stroke={theme.node.text} strokeWidth={1.5 / viewport.k}>
+                            {guides.map(({ axis, position, start, end }) => axis === "x"
+                                ? <line key={axis} x1={position} x2={position} y1={start} y2={end} />
+                                : <line key={axis} y1={position} y2={position} x1={start} x2={end} />)}
+                        </svg>
+                    )}
                     {visibleNodes.map((node) => (
                         <CanvasNode
                             key={node.id}
@@ -4618,21 +4692,37 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                     {previewNode?.metadata?.content ? <img src={previewNode.metadata.content} alt={previewNode.title || "图片"} style={{ maxWidth: "100%", maxHeight: "80vh", objectFit: "contain" }} /> : null}
                 </Modal>
 
+                <Modal title="本机恢复点" open={recoveries !== null} onCancel={() => setRecoveries(null)} footer={null} centered>
+                    <p className="mb-3 text-sm opacity-70">仅保存在此浏览器，每张画布最多 3 个，账号共 12 个、24 MB。素材沿用原文件。恢复会新建副本，保留当前画布。</p>
+                    {!recoveries?.length && <p>暂无恢复点。清空、恢复快照或出现同步冲突前会自动保留当前内容。</p>}
+                    {recoveries?.map(item => (
+                        <div key={item.id} className="flex items-center justify-between gap-2 border-t border-current/10 py-3">
+                            <span>{item.title} · {item.nodes.length} 个节点</span>
+                            <Button onClick={() => restoreCopy(item)}>恢复为副本</Button>
+                        </div>
+                    ))}
+                </Modal>
                 <Modal
                     title="清空画布？"
                     open={clearConfirmOpen}
                     centered
-                    onCancel={() => setClearConfirmOpen(false)}
+                    closable={!savingRecovery}
+                    onCancel={() => { if (!savingRecovery) setClearConfirmOpen(false); }}
                     footer={
                         <>
-                            <Button onClick={() => setClearConfirmOpen(false)}>取消</Button>
-                            <Button danger type="primary" onClick={clearCanvas}>
+                            <Button disabled={savingRecovery} onClick={() => setClearConfirmOpen(false)}>取消</Button>
+                            <Button danger type="primary" loading={savingRecovery} onClick={async () => {
+                                setSavingRecovery(true);
+                                try {
+                                    if (await protectEdits("清空前") && canPersistCanvas()) clearCanvas();
+                                } finally { setSavingRecovery(false); }
+                            }}>
                                 清空
                             </Button>
                         </>
                     }
                 >
-                    <p className="text-sm opacity-60">这会删除当前画布上的所有节点和连线。</p>
+                    <p className="text-sm opacity-60">这会删除当前画布上的所有节点和连线。清空前会在本机保存恢复点。</p>
                 </Modal>
 
                 {assetPickerOpen ? (

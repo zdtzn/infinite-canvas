@@ -3,11 +3,10 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { App, Button, Dropdown, Input } from "antd";
 import { Download, FileUp, Plus } from "lucide-react";
 
-import { setMediaBlob } from "@/services/file-storage";
-import { setImageBlob } from "@/services/image-storage";
+import { recentCanvasId } from "@/lib/canvas/recent-project";
+import { latestCanvasForList } from "./hooks/use-canvas-project-lock";
 import { CanvasDeleteProjectsDialog } from "@/components/canvas/canvas-delete-projects-dialog";
 import { CanvasProjectCard } from "@/components/canvas/canvas-project-card";
-import type { CanvasExportFile } from "@/types/canvas-export";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useCanvasUiStore } from "@/stores/canvas/use-canvas-ui-store";
 import { useImperialLoadingText } from "@/features/cultivation/imperial-mode";
@@ -37,7 +36,12 @@ export default function CanvasPage() {
     const mode = searchParams.get("mode");
     const userId = useUserStore((state) => state.user?.id || "");
     const imageTransfer = readCreativeImageTransfer(location.state, PUBLIC_MODE ? userId : undefined);
+    const owner = useCanvasStore((state) => state.ownerUserId);
+    const server = useCanvasStore((state) => state.serverProjectsStatus);
+    const accountReady = !PUBLIC_MODE || Boolean(userId && owner === userId);
     const transferMode = mode === "transfer" && Boolean(imageTransfer);
+    const needsList = mode === "recent" || transferMode;
+    const listStatus = PUBLIC_MODE ? (accountReady && server?.userId === userId ? server.status : "loading") : "ready";
     const agentMode = mode === "new" || mode === "recent" || mode === "choose";
     const agentQuery = agentMode ? `?${searchParams.toString()}` : "";
     const enterProject = (id: string) => {
@@ -48,23 +52,10 @@ export default function CanvasPage() {
     const importCanvas = async (file?: File) => {
         if (!file) return;
         try {
-            const { readZip } = await import("@/lib/zip");
-            const zip = await readZip(file);
-            const projectFile = zip.get("projects.json");
-            if (!projectFile) throw new Error("这不是有效的画布压缩包，请重新导出后再导入");
-            const data = JSON.parse(await projectFile.text()) as CanvasExportFile;
-            await Promise.all(
-                data.projects.flatMap((project) =>
-                    project.files.map(async (item) => {
-                        const blob = zip.get(item.path);
-                        if (!blob) return;
-                        const typedBlob = blob.type ? blob : blob.slice(0, blob.size, item.mimeType);
-                        await (item.storageKey.startsWith("image:") ? setImageBlob(item.storageKey, typedBlob) : setMediaBlob(item.storageKey, typedBlob));
-                    }),
-                ),
-            );
-            data.projects.forEach((item) => importProject(item.project));
-            message.success(`已导入 ${data.projects.length} 个画布`);
+            const { readCanvasArchive } = await import("@/lib/canvas/canvas-export");
+            const restored = await readCanvasArchive(file);
+            restored.forEach(importProject);
+            message.success(`已导入 ${restored.length} 个画布`);
         } catch (error) {
             message.error(userFacingErrorMessage(error, "画布导入失败，请选择有效的画布压缩包"));
         } finally {
@@ -73,19 +64,32 @@ export default function CanvasPage() {
     };
 
     const exportSelectedProjects = async () => {
-        const { exportCanvasProjects } = await import("@/lib/canvas/canvas-export");
-        await exportCanvasProjects(
-            projects.filter((project) => selectedIds.includes(project.id)),
-            `无限画布-${selectedIds.length}个项目`,
-        );
+        try {
+            const { exportCanvasProjects } = await import("@/lib/canvas/canvas-export");
+            const latest = await Promise.all(selectedIds.map((id) => latestCanvasForList(id)));
+            await exportCanvasProjects(latest, `无限画布-${latest.length}个项目`);
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "导出失败，请重试");
+        }
     };
 
     useEffect(() => {
-        if (!hydrated || autoOpenRef.current || (mode !== "new" && mode !== "recent" && !transferMode)) return;
+        if (!hydrated || !accountReady || autoOpenRef.current || (mode !== "new" && !needsList)) return;
+        if (needsList && listStatus !== "ready") return;
         autoOpenRef.current = true;
-        enterProject(mode === "new" ? createProject(`无限画布 ${projects.length + 1}`) : projects[0]?.id || createProject(`无限画布 ${projects.length + 1}`));
-    }, [createProject, hydrated, mode, projects, transferMode]);
+        const id = needsList ? recentCanvasId(projects, owner) : undefined;
+        enterProject(id || createProject(`无限画布 ${projects.length + 1}`));
+    }, [accountReady, createProject, hydrated, listStatus, mode, needsList, owner, projects]);
 
+    if (hydrated && needsList && listStatus === "error") {
+        const cached = recentCanvasId(projects, owner);
+        return <main className="flex h-full flex-col items-center justify-center gap-4">
+            <p role="alert">未能获取最近的云端画布，请检查网络后重试。</p>
+            <Button onClick={() => window.dispatchEvent(new Event("canvas:reload-projects"))}>重新加载列表</Button>
+            {cached && <Button onClick={() => enterProject(cached)}>打开本机最近的草稿</Button>}
+            <Button onClick={() => navigate("/canvas", { replace: true })}>返回画布列表</Button>
+        </main>;
+    }
     if (hydrated && (mode === "new" || mode === "recent" || transferMode)) return <main className="flex h-full items-center justify-center bg-background text-sm text-stone-500">正在打开画布...</main>;
 
     return (

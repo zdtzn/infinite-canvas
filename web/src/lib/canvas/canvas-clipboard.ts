@@ -1,5 +1,14 @@
 import { nanoid } from "nanoid";
-import type { CanvasConnection, CanvasNodeMetadata } from "@/types/canvas";
+import type { CanvasConnection, CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
+
+export function canvasCopySelection(nodes: CanvasNodeData[], selected: ReadonlySet<string>) {
+    const ids = new Set(selected);
+    for (const node of nodes) {
+        if (node.metadata?.groupId && selected.has(node.metadata.groupId)) ids.add(node.id);
+    }
+    return nodes.filter(({ id, metadata }) => !metadata?.uploading &&
+        (ids.has(id) || Boolean(metadata?.batchRootId && ids.has(metadata.batchRootId))));
+}
 
 export function remapCanvasNodeReferences(content: string, idMap: ReadonlyMap<string, string>): string {
     return content.replace(/@\[node:([^\]]+)\]/g, (token, nodeId: string) => idMap.has(nodeId) ? `@[node:${idMap.get(nodeId)}]` : token);

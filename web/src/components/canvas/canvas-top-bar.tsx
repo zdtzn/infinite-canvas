@@ -18,6 +18,8 @@ export function CanvasTopBar({
     onStartTitleEditing,
     onFinishTitleEditing,
     onCancelTitleEditing,
+    saveStatus,
+    onOpenRecoveries,
     syncError,
     onRetrySync,
     canUndo,
@@ -46,6 +48,8 @@ export function CanvasTopBar({
     onStartTitleEditing: () => void;
     onFinishTitleEditing: () => void;
     onCancelTitleEditing: () => void;
+    saveStatus?: string;
+    onOpenRecoveries?: () => void;
     syncError?: string;
     onRetrySync?: () => void;
     canUndo: boolean;
@@ -134,6 +138,7 @@ export function CanvasTopBar({
                                 { key: "import", icon: <Upload className="size-4" />, label: "导入素材", onClick: onImportImage },
                                 { key: "export", icon: <Download className="size-4" />, label: "导出当前画布", onClick: onExportProject },
                                 { key: "snapshot-create", icon: <Plus className="size-4" />, label: "保存当前快照", onClick: onCreateSnapshot },
+                                ...(onOpenRecoveries ? [{ key: "recovery", icon: <BookOpen className="size-4" />, label: "本机恢复点", onClick: onOpenRecoveries }] : []),
                                 ...(snapshots.length
                                     ? [
                                           {
@@ -186,6 +191,14 @@ export function CanvasTopBar({
                             </button>
                         )}
                     </div>
+                    {saveStatus && (
+                        <Tooltip title={saveStatus}>
+                            <span role="status" aria-label={saveStatus} className="inline-flex shrink-0 items-center gap-1.5 px-1 text-xs">
+                                <span className={`size-2 rounded-full ${saveStatus.includes("失败") ? "bg-red-500" : saveStatus.includes("已保存") ? "bg-emerald-500" : "bg-amber-500"}`} />
+                                <span className="hidden @min-[1000px]/canvas-top:inline">{saveStatus}</span>
+                            </span>
+                        </Tooltip>
+                    )}
                     <div className="hidden shrink-0 @min-[1240px]/canvas-top:block">
                         <CompactAgentStatus status={compactAgentStatus} onClick={onToggleAgent} />
                     </div>

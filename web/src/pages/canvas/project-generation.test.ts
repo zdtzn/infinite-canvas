@@ -100,7 +100,7 @@ function harness() {
         lastSavedViewportRef: { current: null },
         historyCommitTimerRef: { current: null },
         applyingHistoryRef: { current: false },
-        isNodeDragging: false,
+        isNodeDragging: false, isNodeResizing: false,
         pendingImageUploadsRef: { current: new Map() },
         generationRequestsRef: { current: new Map() },
         restoreAbortRef: { current: null },
@@ -176,6 +176,7 @@ function harness() {
     );
     c.getDocumentNodes = c.createCanvasDocumentNodes();
     run(declaration("lib/canvas/canvas-generation-helpers.ts", "isGenerationCanceled"));
+    c.protectEdits = async () => true;
     bind("saveEffect", effect("updateProject(projectId, document)"));
     bind("historyEffect", effect("const next = createHistoryEntry();"));
     bind("cleanupEffect", effect("cancelPendingImageUploads()"));
@@ -204,6 +205,23 @@ function harness() {
 const flush = async () => {
     for (let i = 0; i < 20; i++) await Promise.resolve();
 };
+
+test("two paste operations within one debounce window have independent undo and redo entries", async () => {
+    const { c, install, node } = harness();
+    await flush();
+    install([node({ status: "idle" })]);
+    c.lastHistoryRef.current = c.createHistoryEntry();
+    for (const id of ["first", "second"]) {
+        c.setNodes([...c.nodes, { ...node({ status: "idle" }), id }]);
+        c.historyEffect();
+    }
+    c.undoCanvas();
+    assert.equal(c.nodes.length, 2);
+    assert.equal(c.nodes[1].id, "first");
+    c.redoCanvas();
+    assert.equal(c.nodes.length, 3);
+    assert.equal(c.nodes[2].id, "second");
+});
 
 test("navigation detaches without DELETE and keeps a recoverable job", async () => {
     const { c, run, install, node, advance, writes } = harness();
@@ -604,7 +622,7 @@ function batchFixture(limit = 2) {
         referenceSelectionRef: { current: null }, cancelPendingConnectionCreate: noop, cleanupAssetImages: noop,
     });
     for (const name of ["setMaskEditNodeId", "setHoveredNodeId", "setEditingNodeId", "setInfoNodeId", "setCropNodeId", "setAngleNodeId", "setPreviewNodeId", "setClearConfirmOpen", "setSelectionBox"]) c[name] = noop;
-    for (const name of ["copiedCanvasMetadata", "remapCanvasNodeReferences", "copyInboundConnections"]) run(declaration("lib/canvas/canvas-clipboard.ts", name));
+    for (const name of ["canvasCopySelection", "copiedCanvasMetadata", "remapCanvasNodeReferences", "copyInboundConnections"]) run(declaration("lib/canvas/canvas-clipboard.ts", name));
     run(declaration("lib/async-pool.ts", "runWithConcurrency"));
     run(declaration("lib/canvas/canvas-generation-helpers.ts", "getGenerationCount"));
     h.install([h.node({ status: "idle" })]);

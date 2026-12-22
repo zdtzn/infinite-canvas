@@ -62,6 +62,9 @@ export type UserGenerationPreferences = {
   canvasImageCount: string;
   snapDimensionToStep: boolean;
   autoFocusOnSelect: boolean;
+  canvasSnapGuides: boolean;
+  canvasAlwaysOriginal: boolean;
+  canvasVideoRatio: string;
 };
 
 export function normalizeUserSystemPrompt(value: unknown) {
@@ -215,6 +218,9 @@ export function normalizeUserGenerationPreferences(
       source.snapDimensionToStep,
       "尺寸对齐偏好",
     ),
+    canvasSnapGuides: booleanPreference(source.canvasSnapGuides ?? true, "画布智能吸附"),
+    canvasAlwaysOriginal: booleanPreference(source.canvasAlwaysOriginal ?? false, "画布原图显示"),
+    canvasVideoRatio: enumPreferenceString(source.canvasVideoRatio ?? "", "画布视频比例", ["", "1:1", "4:3", "3:4", "16:9", "9:16", "21:9"]),
     autoFocusOnSelect: booleanPreference(source.autoFocusOnSelect ?? false, "节点自动居中偏好"),
   };
 }

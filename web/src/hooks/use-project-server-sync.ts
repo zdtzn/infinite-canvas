@@ -1,10 +1,11 @@
 import { App, Button } from "antd";
 import { createElement, useEffect } from "react";
 
+import { saveCanvasRecovery } from "@/lib/canvas/canvas-recovery";
 import { PUBLIC_MODE } from "@/constant/runtime-config";
 import { userFacingErrorMessage } from "@/lib/friendly-error";
 import { deleteServerProject, fetchServerProjects, saveServerProject, ServerRequestError } from "@/services/server-api";
-import { canvasProjectPayload, normalizeCanvasProject, sameCanvasProjectVersion, useCanvasStore, type CanvasProject } from "@/stores/canvas/use-canvas-store";
+import { isCanvasListMirror, canvasProjectPayload, normalizeCanvasProject, sameCanvasProjectVersion, useCanvasStore, type CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { canvasProjectTitleError } from "../../../shared/canvas-project-title";
 
@@ -82,7 +83,7 @@ export function useProjectServerSync(userId?: string) {
         const saveLatestProject = async (projectId: string) => {
             if (!ownsCurrentStore()) return;
             const project = useCanvasStore.getState().projects.find((item) => item.id === projectId);
-            if (!project || project.pendingSync === false || project.syncError) return;
+            if (!project || isCanvasListMirror(project) || project.pendingSync === false || project.syncError) return;
             if (loadingProjects) {
                 scheduleSave(projectId);
                 return;
@@ -151,6 +152,9 @@ export function useProjectServerSync(userId?: string) {
             const timestamp = new Date().toLocaleString("zh-CN", { hour12: false }).replace(/[/:]/g, "-");
             const title = project.title.slice(0, 120).replace(/\p{Cs}$/u, "");
             const state = useCanvasStore.getState();
+            void saveCanvasRecovery(state.ownerUserId, project, "同步冲突前").catch(() => {
+                if (ownsCurrentStore()) message.warning("已创建冲突副本，本机恢复点未能保存。");
+            });
             const id = state.importProject({ ...project, title: `${title} · 冲突副本 · ${timestamp}` });
             return state.openProject(id)!;
         }
@@ -344,15 +348,17 @@ export function useProjectServerSync(userId?: string) {
             for (const project of state.projects) {
                 const before = previousById.get(project.id);
                 if (before && before.serverRevision !== project.serverRevision) revisions.set(project.id, project.serverRevision ?? 0);
-                if (project.pendingSync !== false && !project.syncError && (before?.updatedAt !== project.updatedAt || before?.syncError)) scheduleSave(project.id);
+                if (!isCanvasListMirror(project) && project.pendingSync !== false && !project.syncError && (before?.updatedAt !== project.updatedAt || before?.syncError)) scheduleSave(project.id);
             }
         });
         window.addEventListener("online", refreshProjects);
+        window.addEventListener("canvas:reload-projects", refreshProjects);
 
         return () => {
             active = false;
             unsubscribe();
             window.removeEventListener("online", refreshProjects);
+            window.removeEventListener("canvas:reload-projects", refreshProjects);
             if (useCanvasStore.getState().serverProjectsStatus?.userId === userId) useCanvasStore.setState({ serverProjectsStatus: null });
             saveTimers.forEach((timer) => window.clearTimeout(timer));
             deletionRetryTimers.forEach((timer) => window.clearTimeout(timer));

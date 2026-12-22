@@ -1,8 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { assertCanvasVideoTaskOwner, canvasVideoTaskBinding, resetInterruptedGeneration, buildLightingLabel, buildLightingPrompt, buildAngleLabel, buildAnglePrompt } from "./canvas-generation-helpers";
+import { buildGenerationConfig, assertCanvasVideoTaskOwner, canvasVideoTaskBinding, resetInterruptedGeneration, buildLightingLabel, buildLightingPrompt, buildAngleLabel, buildAnglePrompt } from "./canvas-generation-helpers";
 import { defaultConfig, encodeChannelModel } from "@/stores/use-config-store";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
+
+test("video defaults are independent of image ratio and explicit node settings win", () => {
+    const config = { ...defaultConfig, size: "4:3", canvasVideoRatio: "9:16", videoSeconds: "8" };
+    expect(buildGenerationConfig(config, undefined, "video")).toMatchObject({ size: "9:16", videoSeconds: "8" });
+    expect(buildGenerationConfig({ ...config, canvasVideoRatio: "" }, undefined, "video").size).toBe("4:3");
+    const saved = { type: CanvasNodeType.Video, metadata: { size: "16:9", seconds: "6" } } as CanvasNodeData;
+    expect(buildGenerationConfig(config, saved, "video")).toMatchObject({ size: "16:9", videoSeconds: "6" });
+});
 
 describe("canvas angle prompt", () => {
     const params = { horizontalAngle: 0, pitchAngle: 0, cameraDistance: 5, wideAngle: false, target: "scene" as const, preserveText: true, preserveBackground: false };

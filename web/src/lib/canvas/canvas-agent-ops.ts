@@ -39,6 +39,22 @@ export function applyCanvasAgentOps(snapshot: CanvasAgentSnapshot, ops?: CanvasA
     let selectedNodeIds = snapshot.selectedNodeIds;
     let viewport = snapshot.viewport;
 
+    // Only index pure updates. Structural changes and ID changes must observe
+    // the preceding operation exactly as before, including plugin operations.
+    if (Array.isArray(ops) && ops.length >= 8 && ops.every(op => op?.type === "update_node" && op.id && !Object.hasOwn(op.patch || {}, "id"))) {
+        const index = new Map<string, number>();
+        for (let i = 0; i < nodes.length; i++) index.set(nodes[i].id, i);
+        if (index.size === nodes.length) {
+            nodes = nodes.slice();
+            for (const op of ops) {
+                if (op.type !== "update_node") continue;
+                const pos = index.get(op.id);
+                if (pos !== undefined) nodes[pos] = updatedNode(nodes[pos], op);
+            }
+            return { ...snapshot, nodes };
+        }
+    }
+
     (Array.isArray(ops) ? ops : []).forEach((op, index) => {
         if (!op?.type) return;
         if (op.type === "add_node") {
@@ -58,7 +74,7 @@ export function applyCanvasAgentOps(snapshot: CanvasAgentSnapshot, ops?: CanvasA
         }
         if (op.type === "update_node") {
             if (!op.id) return;
-            nodes = nodes.map((node) => (node.id === op.id ? { ...node, ...op.patch, metadata: { ...node.metadata, ...op.patch?.metadata, ...op.metadata } } : node));
+            nodes = nodes.map((node) => (node.id === op.id ? updatedNode(node, op) : node));
         }
         if (op.type === "delete_node") {
             const ids = new Set(op.ids || (op.id ? [op.id] : op.nodeType ? nodes.filter((node) => node.type === op.nodeType).map((node) => node.id) : []));
@@ -81,6 +97,10 @@ export function applyCanvasAgentOps(snapshot: CanvasAgentSnapshot, ops?: CanvasA
     });
 
     return { ...snapshot, nodes, connections, selectedNodeIds, viewport };
+}
+
+function updatedNode(node: CanvasNodeData, op: Extract<CanvasAgentOp, { type: "update_node" }>) {
+    return { ...node, ...op.patch, metadata: { ...node.metadata, ...op.patch?.metadata, ...op.metadata } };
 }
 
 function opLabel(type: string) {

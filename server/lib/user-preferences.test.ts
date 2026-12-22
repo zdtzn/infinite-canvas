@@ -123,6 +123,9 @@ describe("user preferences", () => {
       canvasImageCount: "3",
       snapDimensionToStep: false,
       autoFocusOnSelect: true,
+      canvasSnapGuides: true,
+      canvasAlwaysOriginal: false,
+      canvasVideoRatio: "",
     });
     expect(readStoredUserGenerationPreferences(preference)).toEqual(preference);
     expect(normalizeUserGenerationPreferences({ ...preference, imageModelDefaultRevision: 7 }).imageModelDefaultRevision).toBe(7);

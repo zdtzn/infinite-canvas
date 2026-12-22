@@ -1,3 +1,4 @@
+import { hasApiVersion } from "../../shared/api-version";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
@@ -107,8 +108,7 @@ export function buildUpstreamUrl(baseUrl: string, protocol: ProviderProtocol, pa
     if (protocol === "gemini") {
         url.pathname = `${/\/(?:v1|v1beta)$/i.test(basePath) ? basePath : `${basePath}/v1beta`}${normalizedPath}`.replace(/\/{2,}/g, "/");
     } else {
-        const hasApiVersion = /\/(?:v1|api\/v3|api\/plan\/v3)$/i.test(basePath);
-        url.pathname = `${hasApiVersion ? basePath : `${basePath}/v1`}${normalizedPath}`.replace(/\/{2,}/g, "/");
+        url.pathname = `${hasApiVersion(basePath) ? basePath : `${basePath}/v1`}${normalizedPath}`.replace(/\/{2,}/g, "/");
     }
     return url.toString();
 }

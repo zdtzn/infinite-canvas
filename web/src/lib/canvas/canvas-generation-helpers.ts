@@ -100,7 +100,7 @@ export function getInputSummary(inputs: NodeGenerationInput[]) {
 }
 
 export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | undefined, mode: CanvasNodeGenerationMode): AiConfig {
-    const size = node?.metadata?.size || config.size || defaultConfig.size;
+    const size = node?.metadata?.size || (mode === "video" && config.canvasVideoRatio) || config.size || defaultConfig.size;
     const generationConfig = {
         ...config,
         model: resolveModelForCapability(config, node?.metadata?.model, mode),

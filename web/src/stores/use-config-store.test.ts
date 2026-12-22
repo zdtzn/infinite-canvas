@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 import {
     applyPlatformChannels,
+    buildApiUrl,
+    normalizeGenerationPreferences,
     createModelChannel,
     defaultConfig,
     defaultGenerationPreferences,
@@ -16,6 +18,21 @@ import {
     resolveModelRequestConfig,
     useConfigStore,
 } from "./use-config-store";
+
+test("new canvas defaults round trip and older preferences keep adaptive previews", () => {
+    expect(normalizeGenerationPreferences({})).toMatchObject({ canvasSnapGuides: true, canvasAlwaysOriginal: false, canvasVideoRatio: "" });
+    const values = { canvasSnapGuides: false, canvasAlwaysOriginal: true, canvasVideoRatio: "9:16" };
+    expect(normalizeGenerationPreferences(values)).toMatchObject(values);
+    expect(normalizeGenerationPreferences({ canvasVideoRatio: "unavailable" }).canvasVideoRatio).toBe("");
+});
+
+test("browser API routes retain only explicit version segments and Ark plan roots", () => {
+    for (const suffix of ["/proxy/v2", "/v1beta", "/v3alpha1", "/api/plan/v3"]) {
+        expect(buildApiUrl("https://example.org" + suffix + "/", "/models")).toBe("https://example.org" + suffix + "/models");
+    }
+    expect(buildApiUrl("https://v3", "/models")).toBe("https://v3/v1/models");
+    expect(buildApiUrl("https://example.org/api/plan/v3/images/generations", "/models")).toBe("https://example.org/api/plan/v3/models");
+});
 
 test("legacy automatic image ratios migrate to an explicit square ratio", () => {
     expect(normalizeImageSizeSelection("auto")).toBe("1:1");

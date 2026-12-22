@@ -347,6 +347,24 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
                                             onChange={(value) => updateConfig("vquality", value)}
                                         />
                                     </Form.Item>
+                                    <Form.Item label="默认图片比例" className="mb-4">
+                                        <Select aria-label="默认图片比例" value={config.size} options={["1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9"].map(value => ({ value, label: value }))} onChange={(value) => updateConfig("size", value)} />
+                                    </Form.Item>
+                                    <Form.Item label="画布默认视频比例" className="mb-4">
+                                        <Select aria-label="画布默认视频比例" value={config.canvasVideoRatio || ""} options={["", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"].map(value => ({ value, label: value || "跟随图片比例" }))} onChange={(value) => updateConfig("canvasVideoRatio", value)} />
+                                    </Form.Item>
+                                    <Form.Item label="默认视频时长" className="mb-4">
+                                        <Select aria-label="默认视频时长" value={config.videoSeconds} options={["4", "5", "6", "8", "10", "12", "15"].map(value => ({ value, label: value + " 秒" }))} onChange={(value) => updateConfig("videoSeconds", value)} />
+                                    </Form.Item>
+                                    <Form.Item label="默认图片格式" className="mb-4">
+                                        <Select aria-label="默认图片格式" value={config.imageOutputFormat} options={["auto", "png", "jpeg", "webp"].map(value => ({ value, label: value === "auto" ? "自动" : value.toUpperCase() }))} onChange={(value) => updateConfig("imageOutputFormat", value)} />
+                                    </Form.Item>
+                                    <Form.Item label="拖动智能吸附" extra="显示对齐参考线，按住 Alt 暂停吸附。" className="mb-4">
+                                        <Switch aria-label="拖动智能吸附" checked={config.canvasSnapGuides !== false} onChange={(value) => updateConfig("canvasSnapGuides", value)} />
+                                    </Form.Item>
+                                    <Form.Item label="画布始终显示原图" extra="默认按缩放切换清晰度。开启后会增加大画布的内存占用。" className="mb-4">
+                                        <Switch aria-label="画布始终显示原图" checked={config.canvasAlwaysOriginal} onChange={(value) => updateConfig("canvasAlwaysOriginal", value)} />
+                                    </Form.Item>
                                     <Form.Item label="选中节点时自动居中" className="mb-4">
                                         <Switch checked={config.autoFocusOnSelect} onChange={(value) => updateConfig("autoFocusOnSelect", value)} />
                                     </Form.Item>

@@ -1,3 +1,4 @@
+import { hasApiVersion } from "../../../shared/api-version";
 import { useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -64,6 +65,9 @@ export type AiConfig = {
     count: string;
     canvasImageCount: string;
     autoFocusOnSelect: boolean;
+    canvasSnapGuides: boolean;
+    canvasAlwaysOriginal: boolean;
+    canvasVideoRatio: string;
 };
 
 export type WebdavSyncConfig = {
@@ -97,6 +101,9 @@ export type GenerationPreferences = {
     canvasImageCount: string;
     snapDimensionToStep: boolean;
     autoFocusOnSelect: boolean;
+    canvasSnapGuides: boolean;
+    canvasAlwaysOriginal: boolean;
+    canvasVideoRatio: string;
 };
 export type ConfigTabKey = "channels" | "preferences" | "prompt-sources" | "webdav" | "local-storage" | "members";
 
@@ -157,6 +164,9 @@ export const defaultConfig: AiConfig = {
     count: "1",
     canvasImageCount: "3",
     autoFocusOnSelect: false,
+    canvasSnapGuides: true,
+    canvasAlwaysOriginal: false,
+    canvasVideoRatio: "",
 };
 
 export const defaultWebdavSyncConfig: WebdavSyncConfig = {
@@ -188,6 +198,9 @@ const generationPreferenceConfigKeys = new Set<keyof AiConfig>([
     "count",
     "canvasImageCount",
     "autoFocusOnSelect",
+    "canvasSnapGuides",
+    "canvasAlwaysOriginal",
+    "canvasVideoRatio",
 ]);
 
 export const defaultGenerationPreferences: GenerationPreferences = generationPreferencesFromConfig(defaultConfig, true);
@@ -476,6 +489,9 @@ export function generationPreferencesFromConfig(config: AiConfig, snapDimensionT
         canvasImageCount: config.canvasImageCount,
         snapDimensionToStep,
         autoFocusOnSelect: config.autoFocusOnSelect,
+        canvasSnapGuides: config.canvasSnapGuides,
+        canvasAlwaysOriginal: config.canvasAlwaysOriginal,
+        canvasVideoRatio: config.canvasVideoRatio,
     });
 }
 
@@ -504,6 +520,9 @@ export function normalizeGenerationPreferences(value: unknown): GenerationPrefer
         canvasImageCount: normalizePreferenceCount(source.canvasImageCount, defaultConfig.canvasImageCount),
         snapDimensionToStep: source.snapDimensionToStep !== false,
         autoFocusOnSelect: source.autoFocusOnSelect === true,
+        canvasSnapGuides: source.canvasSnapGuides !== false,
+        canvasAlwaysOriginal: source.canvasAlwaysOriginal === true,
+        canvasVideoRatio: ["1:1", "4:3", "3:4", "16:9", "9:16", "21:9"].includes(String(source.canvasVideoRatio)) ? String(source.canvasVideoRatio) : "",
     };
 }
 
@@ -534,6 +553,9 @@ export function applyGenerationPreferences(config: AiConfig, value: GenerationPr
         count: preferences.count,
         canvasImageCount: preferences.canvasImageCount,
         autoFocusOnSelect: preferences.autoFocusOnSelect,
+        canvasSnapGuides: preferences.canvasSnapGuides,
+        canvasAlwaysOriginal: preferences.canvasAlwaysOriginal,
+        canvasVideoRatio: preferences.canvasVideoRatio,
     };
 }
 
@@ -875,8 +897,8 @@ export function pickPlatformModel(config: AiConfig, capability: ModelCapability,
 export function buildApiUrl(baseUrl: string, path: string) {
     let normalizedBaseUrl = baseUrl.trim().replace(/\/+$/, "");
     normalizedBaseUrl = normalizeArkPlanBaseUrl(normalizedBaseUrl);
-    const lowerBaseUrl = normalizedBaseUrl.toLowerCase();
-    const apiBaseUrl = lowerBaseUrl.endsWith("/v1") || lowerBaseUrl.endsWith("/api/v3") || lowerBaseUrl.endsWith("/api/plan/v3") ? normalizedBaseUrl : `${normalizedBaseUrl}/v1`;
+    const pathname = normalizedBaseUrl.replace(/^https?:\/\/[^/]+/i, "");
+    const apiBaseUrl = hasApiVersion(pathname) ? normalizedBaseUrl : `${normalizedBaseUrl}/v1`;
     return `${apiBaseUrl}${path}`;
 }
 

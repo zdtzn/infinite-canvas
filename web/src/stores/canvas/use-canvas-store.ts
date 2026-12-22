@@ -202,6 +202,23 @@ function mergeCanvasStorageValues(stored: CanvasStorageValue | null, fallback: C
     return { ...newer, state: mergePersistedCanvasState(null, newer.state, older.state) };
 }
 
+const saveListeners = new Set<() => void>();
+let failedState: PersistedCanvasState | null = null;
+
+export function subscribeCanvasPersistence(listener: () => void) {
+    saveListeners.add(listener);
+    return () => { saveListeners.delete(listener); };
+}
+
+export function canvasLocalSaveStatus() {
+    if (!queuedPersistState || queuedPersistState === persistedCanvasState) return "saved";
+    return failedState === queuedPersistState ? "failed" : "saving";
+}
+
+function publishPersistence() {
+    saveListeners.forEach(listener => listener());
+}
+
 function stageCanvasReload() {
     const current = queuedPersistState;
     if (!current || current === persistedCanvasState || current === stagedReloadState) return true;
@@ -265,6 +282,8 @@ export async function flushCanvasPersistence(strict = false) {
             if (queuedPersistState === state) window.removeEventListener?.("beforeunload", protectUnsavedCanvas);
         }
         persistedCanvasState = state;
+        failedState = null;
+        publishPersistence();
     };
     const operation = persistence.then(async () => {
         if (typeof window !== "undefined" && window.navigator?.locks) await window.navigator.locks.request(name, write);
@@ -274,7 +293,11 @@ export async function flushCanvasPersistence(strict = false) {
     try {
         await operation;
     } catch (error) {
-        if (!queuedPersistValue && queuedPersistState === state) queuedPersistValue = value as StorageValue<CanvasStore>;
+        if (!queuedPersistValue && queuedPersistState === state) {
+            queuedPersistValue = value as StorageValue<CanvasStore>;
+            failedState = state;
+            publishPersistence();
+        }
         throw error;
     }
 }
@@ -287,7 +310,13 @@ export async function finishCanvasTabEdits(projectId: string, owner: string) {
     return state.openProject(projectId)?.updatedAt;
 }
 
-export async function loadCanvasTabDraft(projectId: string, owner: string, savedThrough: string | undefined, isCurrent: () => boolean) {
+// Mirroring a live editor in the list must not start a second upload.
+const listMirrors = new WeakSet<CanvasProject>();
+export function isCanvasListMirror(project: CanvasProject) {
+    return listMirrors.has(project);
+}
+
+export async function loadCanvasTabDraft(projectId: string, owner: string, savedThrough: string | undefined, isCurrent: () => boolean, mirror = false) {
     const storage = await readCanvasStorage(CANVAS_STORE_KEY);
     const state = useCanvasStore.getState();
     if (!isCurrent() || owner !== state.ownerUserId) return;
@@ -306,6 +335,7 @@ export async function loadCanvasTabDraft(projectId: string, owner: string, saved
     );
     const [draft] = merged.projects;
     if (draft === current && !merged.deletedProjects.length) return;
+    if (mirror && draft) listMirrors.add(draft);
     state.replaceProjects(
         draft ? state.projects.map((project) => project.id === projectId ? draft : project) : state.projects.filter((project) => project.id !== projectId),
         merged.deletedProjects,
@@ -337,6 +367,7 @@ const canvasStorage: PersistStorage<CanvasStore> = {
         queuedPersistState = nextState;
         queuedPersistValue = value;
         queuedPersistName = name;
+        publishPersistence();
         if (typeof window !== "undefined") window.addEventListener?.("beforeunload", protectUnsavedCanvas);
         if (saveTimer) clearTimeout(saveTimer);
         saveTimer = setTimeout(() => {
@@ -446,6 +477,7 @@ export const useCanvasStore = create<CanvasStore>()(
                         if (before === source) return [source];
                         const project = normalizeCanvasProject(source);
                         if (!project) return [];
+                        if (listMirrors.has(source)) listMirrors.add(project);
                         if (before) {
                             if (!sameCanvasProjectVersion(before, project)) projectReloads.set(project.id, (projectReloads.get(project.id) || 0) + 1);
                             else if (before.serverRevision === project.serverRevision && before.pendingSync === project.pendingSync && before.syncError === project.syncError) return [before];

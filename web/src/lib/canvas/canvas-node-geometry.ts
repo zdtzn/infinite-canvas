@@ -86,19 +86,35 @@ export function nodeBounds(nodes: CanvasNodeData[]) {
 }
 
 export function findGroupDropTarget(movedIds: Set<string>, nodes: CanvasNodeData[]) {
-    if (nodes.some((node) => movedIds.has(node.id) && node.type === CanvasNodeType.Group)) return null;
-    const movingNodes = collectGroupMemberNodes(movedIds, nodes);
-    if (!movingNodes.length) return null;
-    for (let i = nodes.length - 1; i >= 0; i--) {
-        const group = nodes[i];
-        if (group.type !== CanvasNodeType.Group || group.metadata?.locked || movedIds.has(group.id)) continue;
-        if (
-            movingNodes.some((node) => {
-                const centerX = node.position.x + node.width / 2;
-                const centerY = node.position.y + node.height / 2;
-                return centerX >= group.position.x && centerX <= group.position.x + group.width && centerY >= group.position.y && centerY <= group.position.y + group.height;
-            })
-        ) return group;
+    const groups: CanvasNodeData[] = [];
+    const moving: CanvasNodeData[] = [];
+    const locked = new Set<string>();
+    for (const node of nodes) {
+        if (node.type === CanvasNodeType.Group) {
+            if (movedIds.has(node.id)) return null;
+            if (node.metadata?.locked) locked.add(node.id);
+            else groups.push(node);
+        } else if (movedIds.has(node.id) && !node.metadata?.locked) moving.push(node);
+    }
+    if (!groups.length) return null;
+    // The existing rule tests node centers. Bound those points, not the full
+    // rectangles, so a large node covering a small group cannot change owners.
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    const centers: { x: number; y: number }[] = [];
+    for (const node of moving) {
+        if (locked.has(node.metadata?.groupId || "")) continue;
+        const x = node.position.x + node.width / 2, y = node.position.y + node.height / 2;
+        left = Math.min(x, left);
+        right = Math.max(x, right);
+        top = Math.min(y, top);
+        bottom = Math.max(y, bottom);
+        centers.push({ x, y });
+    }
+    for (let i = groups.length - 1; i >= 0; i--) {
+        const group = groups[i];
+        const { x, y } = group.position;
+        if (x > right || y > bottom || x + group.width < left || y + group.height < top) continue;
+        if (centers.some((point) => point.x >= x && point.x <= x + group.width && point.y >= y && point.y <= y + group.height)) return group;
     }
     return null;
 }

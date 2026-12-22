@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { normalizeMediaFile } from "@/lib/canvas/media-file";
 import ts from "typescript";
 import { assetSaveMessage, type AssetSyncStatus } from "@/stores/asset-sync-queue";
 import { userFacingErrorMessage } from "@/lib/friendly-error";
@@ -64,7 +65,7 @@ function fixture() {
     };
     const operation = { ownerId: "a", ownerUserId: "a", signal: new AbortController().signal, isCurrent: () => !invalidated };
     const context = {
-        Error, console: { error: () => {} }, assetSaveMessage, userFacingErrorMessage,
+        Error, normalizeMediaFile, console: { error: () => {} }, assetSaveMessage, userFacingErrorMessage,
         addAsset: store.addAsset, saveAsset: store.saveAsset, useAssetStore: { getState: () => store },
         resultSaved: () => false, failedAssetImageIds: [], setFailedAssetImageIds: () => {},
         useUserStore: { getState: () => account, subscribe: (fn: (state: typeof account, previous: typeof account) => void) => { subscribers.add(fn); return () => subscribers.delete(fn); } },
