@@ -532,9 +532,9 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
     }, []);
 
     const createHistoryEntry = useCallback(
-        (): CanvasHistoryEntry => ({
-            nodes: getDocumentNodes(nodesRef.current),
-            connections: connectionsRef.current,
+        (nodes = getDocumentNodes(nodesRef.current), connections = connectionsRef.current): CanvasHistoryEntry => ({
+            nodes,
+            connections,
             chatSessions,
             activeChatId,
             backgroundMode,
@@ -917,14 +917,14 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
         if (!agent.enabled && !agent.fragmentBootstrap) openAgentPanel();
     }, [fragmentBootstrap, localAgentEnabled, openAgentPanel, projectLoaded, searchParams]);
 
-    const commitHistory = useCallback(() => {
+    const commitHistory = useCallback((next = createHistoryEntry()) => {
         if (historyCommitTimerRef.current) clearTimeout(historyCommitTimerRef.current);
         historyCommitTimerRef.current = null;
         const last = lastHistoryRef.current;
         if (!last || pendingImageUploadsRef.current.size) return;
         historyRef.current.past = [...historyRef.current.past.slice(-49), last];
         historyRef.current.future = [];
-        lastHistoryRef.current = createHistoryEntry();
+        lastHistoryRef.current = next;
         setHistoryState({ canUndo: true, canRedo: false });
     }, [createHistoryEntry]);
 
@@ -936,7 +936,9 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
             }
             return;
         }
-        const next = createHistoryEntry();
+        // The ref update runs later in the layout phase. Capture this render
+        // directly so a deletion and its removed links form a single entry.
+        const next = createHistoryEntry(documentNodes, connections);
         const previous = lastHistoryRef.current;
         if (
             previous?.nodes === next.nodes &&
@@ -952,10 +954,10 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
         // Only coalesce typing. Discrete canvas operations are immediately undoable.
         const typing = typeof document !== "undefined" && document.activeElement?.matches('textarea, input, [contenteditable="true"]');
         if (!typing) {
-            commitHistory();
+            commitHistory(next);
             return;
         }
-        historyCommitTimerRef.current = setTimeout(commitHistory, 180);
+        historyCommitTimerRef.current = setTimeout(() => commitHistory(next), 180);
 
         return () => {
             if (historyCommitTimerRef.current) {

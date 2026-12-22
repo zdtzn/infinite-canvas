@@ -178,7 +178,7 @@ function harness() {
     run(declaration("lib/canvas/canvas-generation-helpers.ts", "isGenerationCanceled"));
     c.protectEdits = async () => true;
     bind("saveEffect", effect("updateProject(projectId, document)"));
-    bind("historyEffect", effect("const next = createHistoryEntry();"));
+    bind("historyEffect", effect("const next = createHistoryEntry(documentNodes, connections);"));
     bind("cleanupEffect", effect("cancelPendingImageUploads()"));
     const normalize = (value: any) => JSON.parse(JSON.stringify(value));
     const node = (metadata: any, x = 0) => ({ id: "same-node", type: "image", title: "Fixture", width: 320, height: 220, position: { x, y: 0 }, metadata });
@@ -205,6 +205,30 @@ function harness() {
 const flush = async () => {
     for (let i = 0; i < 20; i++) await Promise.resolve();
 };
+
+test("undo and redo capture deletion in the rendered document before layout refs advance", async () => {
+    const { c, install, node } = harness();
+    await flush();
+    const pair = [node({}), { ...node({}), id: "b" }];
+    const links = [{ id: "link", fromNodeId: "same-node", toNodeId: "b" }];
+    install(pair);
+    c.setConnections(links);
+    c.lastHistoryRef.current = c.createHistoryEntry();
+    c.setNodes([pair[0]]);
+    c.setConnections([]);
+    // At the start of the layout phase the callbacks still see the previous render.
+    c.nodesRef.current = pair;
+    c.connectionsRef.current = links;
+    c.historyEffect();
+    c.nodesRef.current = c.nodes;
+    c.connectionsRef.current = c.connections;
+    c.undoCanvas();
+    assert.equal(c.nodes.length, 2);
+    assert.equal(c.connections.length, 1);
+    c.redoCanvas();
+    assert.equal(c.nodes.length, 1);
+    assert.equal(c.connections.length, 0);
+});
 
 test("two paste operations within one debounce window have independent undo and redo entries", async () => {
     const { c, install, node } = harness();
