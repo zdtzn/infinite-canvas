@@ -56,7 +56,19 @@ browserTest("real border/header offsets, deep scroll, header resize and reopenin
             page.evaluate(() => {
                 const scroller = document.getElementById("scroller")!;
                 const bounds = scroller.getBoundingClientRect();
-                return Boolean(document.elementFromPoint(bounds.left + 35, bounds.top + scroller.clientTop + 40)?.closest("[data-prompt-item]"));
+                const top = bounds.top + scroller.clientTop;
+                const bottom = top + scroller.clientHeight;
+                // A fixed probe point can land in the normal gap between two visible rows.
+                const gap = parseFloat(getComputedStyle(scroller.querySelector(".qa-grid")!).rowGap);
+                let edge = top;
+                for (const row of scroller.querySelectorAll("[data-prompt-row]")) {
+                    const rect = row.getBoundingClientRect();
+                    if (rect.bottom <= top || rect.top >= bottom) continue;
+                    const y = (Math.max(rect.top, top) + Math.min(rect.bottom, bottom)) / 2;
+                    if (rect.top > edge + gap || !document.elementFromPoint(bounds.left + 35, y)?.closest("[data-prompt-item]")) return false;
+                    edge = rect.bottom;
+                }
+                return edge >= bottom - gap;
             });
         expect(await covered()).toBe(true);
         expect(await page.locator("[data-prompt-item]").count()).toBeLessThan(70);
@@ -79,12 +91,13 @@ browserTest("Tab and Shift+Tab cross unmounted rows, scroll into view and preser
         expect(await page.evaluate(() => document.activeElement?.getAttribute("data-action"))).toBe("30-open");
         await page.keyboard.press("Shift+Tab");
         expect(await page.evaluate(() => document.activeElement?.getAttribute("data-action"))).toBe("29-copy");
+        await settled(page);
         expect(
             await page.evaluate(() => {
                 const target = document.activeElement!.getBoundingClientRect();
                 const scroller = document.getElementById("scroller")!;
                 const top = scroller.getBoundingClientRect().top + scroller.clientTop;
-                return target.top >= top && target.bottom <= top + scroller.clientHeight;
+                return document.activeElement?.getAttribute("data-action") === "29-copy" && target.top >= top && target.bottom <= top + scroller.clientHeight;
             }),
         ).toBe(true);
         await page.evaluate(() => {
