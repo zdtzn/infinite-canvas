@@ -1,9 +1,17 @@
+import { normalizeMediaFile } from "./canvas/media-file";
+
 export function getClipboardImageFiles(data: DataTransfer | null | undefined): File[] {
     if (!data) return [];
-    const itemFiles = Array.from(data.items || [])
-        .filter((item) => item.type.startsWith("image/"))
-        .map((item) => item.getAsFile())
-        .filter((file): file is File => Boolean(file));
-    if (itemFiles.length) return itemFiles;
-    return Array.from(data.files || []).filter((file) => file.type.startsWith("image/"));
+    const images: File[] = [];
+    for (const item of Array.from(data.items || [])) {
+        const file = item.getAsFile();
+        if (!file) continue;
+        const image = normalizeMediaFile(file);
+        if (image.type.startsWith("image/")) images.push(image);
+        else if ((!image.type || image.type === "application/octet-stream") && item.type.startsWith("image/")) {
+            images.push(new File([file], file.name, { type: item.type, lastModified: file.lastModified }));
+        }
+    }
+    if (images.length) return images;
+    return Array.from(data.files || []).map(normalizeMediaFile).filter((file) => file.type.startsWith("image/"));
 }

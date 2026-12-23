@@ -1,5 +1,5 @@
 import { Archive, ArrowLeft, ArrowRight, BookOpen, CheckSquare, ChevronDown, ClipboardPaste, Eye, FolderPlus, ImagePlus, LoaderCircle, PenLine, Plus, RefreshCw, RotateCcw, Scan, Search, SlidersHorizontal, Sparkles, Trash2, Upload } from "lucide-react";
-import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { App, Button, Checkbox, Input, Modal, Pagination, Popover, Select, Tag, Tooltip } from "antd";
@@ -11,7 +11,8 @@ import type { InsertAssetPayload } from "@/components/canvas/asset-picker-modal"
 import { DeferredImage } from "@/components/ui/deferred-image";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { friendlyErrorMessage, userFacingErrorMessage } from "@/lib/friendly-error";
-import { imageReferenceLabel } from "@/lib/image-reference-prompt";
+import { normalizeMediaFile } from "@/lib/canvas/media-file";
+import { imageReferenceLabel, missingImageReferenceNumbers } from "@/lib/image-reference-prompt";
 import { imageGenerationQualityLabel, imageOutputFormatLabel, imageResolutionLabel, imageSizeLabel } from "@/lib/image-setting-labels";
 import { modelOptionLabel, normalizeImageSizeSelection, resolveModelRequestConfig, resolveModelScript, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { useThemeStore } from "@/stores/use-theme-store";
@@ -57,6 +58,7 @@ import { lazyRoute } from "@/lib/lazy-route";
 import { creativeImageTransferState, type CreativeImageTransfer } from "@/lib/creative-image-transfer";
 import { preloadRoute } from "@/lib/route-loaders";
 import type { ResultContinueAction } from "./result-image-card";
+import { ReferenceUploads } from "./reference-uploads";
 import { summarizeImageTasks } from "./task-summary";
 import { imageHistorySummary } from "./history-summary";
 import { PendingImageCard } from "./pending-image-card";
@@ -153,6 +155,15 @@ export default function ImagePage() {
     const [references, setReferences] = useState<ReferenceImage[]>([]);
     const [referenceUploads, setReferenceUploads] = useState(0);
     const referenceUploadsRef = useRef(0);
+    const [referenceQueue] = useState(() => new ReferenceUploads((pending) => {
+        referenceUploadsRef.current = pending;
+        setReferenceUploads(pending);
+    }));
+    useEffect(() => () => referenceQueue.reset(), [referenceQueue, historyUserId]);
+    const missingReferences = useMemo(() => missingImageReferenceNumbers(prompt, references.length), [prompt, references.length]);
+    const referenceWarning = !referenceUploads && missingReferences.length
+        ? `${missingReferences.slice(0, 4).map((number) => `图片${number}`).join("、")}${missingReferences.length > 4 ? "等" : ""}尚未添加，请补充参考图或修改提示词中的编号。`
+        : null;
     const [logs, setLogs] = useState<GenerationLog[]>([]);
     const [historySearchDraft, setHistorySearchDraft] = useState("");
     const [historySearch, setHistorySearch] = useState("");
@@ -242,34 +253,42 @@ export default function ImagePage() {
         setReferences((value) => (value.length ? value : generationJob.references));
     }, [generationJob?.id]);
 
-    const uploadReference = async (input: Blob, name: string): Promise<ReferenceImage> => {
-        referenceUploadsRef.current += 1;
-        setReferenceUploads(referenceUploadsRef.current);
-        try {
-            const image = await uploadImage(input, { thumbnailMaxEdge: 1280 });
-            return { id: nanoid(), name, type: image.mimeType, dataUrl: image.url, storageKey: image.storageKey, thumbnailKey: image.thumbnailKey, thumbnailUrl: image.thumbnailUrl };
-        } finally {
-            referenceUploadsRef.current -= 1;
-            setReferenceUploads(referenceUploadsRef.current);
-        }
+    const resetReferences = (next: ReferenceImage[]) => {
+        referenceQueue.reset();
+        setReferences(next);
     };
 
-    const appendReferences = async (entries: Array<{ input: Blob; name: string }>, successMessage?: string) => {
-        const limited = limitImageReferenceAdditions(references, entries, activeImageCapabilities.maxReferences);
-        if (limited.rejected) message.warning(`当前模型最多支持 ${activeImageCapabilities.maxReferences} 张参考图，已忽略 ${limited.rejected} 张`);
-        if (!limited.accepted.length) return;
-        try {
-            const nextReferences = await Promise.all(limited.accepted.map((entry) => uploadReference(entry.input, entry.name)));
-            setReferences((value) => limitImageReferenceAdditions(value, nextReferences, activeImageCapabilities.maxReferences).items as ReferenceImage[]);
-            if (successMessage) message.success(successMessage.replace("{count}", String(nextReferences.length)));
-        } catch (error) {
-            message.error(userFacingErrorMessage(error, "参考图上传失败，请稍后再试"));
-        }
+    const uploadReference = async (input: Blob | string, name: string): Promise<ReferenceImage> => {
+        const image = await uploadImage(input, { thumbnailMaxEdge: 1280 });
+        return { id: nanoid(), name, type: image.mimeType, dataUrl: image.url, storageKey: image.storageKey, thumbnailKey: image.thumbnailKey, thumbnailUrl: image.thumbnailUrl };
+    };
+
+    const appendReferences = async (entries: Array<{ input: Blob | string | (() => Promise<ReferenceImage>); name: string }>, successMessage?: string) => {
+        const limit = activeImageCapabilities.maxReferences;
+        const { accepted, rejected } = limitImageReferenceAdditions(references, entries, limit - referenceQueue.reserved);
+        if (rejected) message.warning(`当前模型最多支持 ${limit} 张参考图，已忽略 ${rejected} 张`);
+        if (!accepted.length) return;
+        await referenceQueue.append(
+            accepted.map(({ input, name }) => typeof input === "function" ? input : () => uploadReference(input, name)),
+            (results) => {
+                const added: ReferenceImage[] = [];
+                const failures: string[] = [];
+                results.forEach((result, index) => {
+                    if (result.status === "fulfilled") added.push(result.value);
+                    else failures.push(`${accepted[index].name}（${userFacingErrorMessage(result.reason, "无法读取或上传，请检查后重试")}）`);
+                });
+                if (added.length) setReferences((value) => [...value, ...added]);
+                if (failures.length) message.error(`未添加 ${failures.length} 张参考图，${failures.slice(0, 3).join("、")}${failures.length > 3 ? "等" : ""}`);
+                else if (successMessage) message.success(successMessage.replace("{count}", String(added.length)));
+            },
+        );
     };
 
     const addReferences = async (files?: FileList | null) => {
-        const imageFiles = Array.from(files || []).filter((file) => file.type.startsWith("image/"));
-        await appendReferences(imageFiles.map((file) => ({ input: file, name: file.name })));
+        const normalized = Array.from(files || []).map(normalizeMediaFile);
+        const skipped = normalized.filter((file) => !file.type.startsWith("image/"));
+        if (skipped.length) message.warning(`无法识别 ${skipped.slice(0, 3).map((file) => file.name).join("、")}${skipped.length > 3 ? "等文件" : ""}，请使用 JPG、PNG、WebP 或 AVIF 图片`);
+        await appendReferences(normalized.filter((file) => file.type.startsWith("image/")).map((file) => ({ input: file, name: file.name })));
     };
 
     const addReferencesFromClipboard = async () => {
@@ -297,20 +316,23 @@ export default function ImagePage() {
         }
     };
 
-    const replaceReference = async (index: number, file?: File) => {
-        if (!file || !file.type.startsWith("image/")) {
-            message.warning("请选择一张图片替换当前参考图");
+    const replaceReference = async (index: number, selected?: File) => {
+        if (!selected) return;
+        const file = normalizeMediaFile(selected);
+        if (!file.type.startsWith("image/")) {
+            message.warning(`无法识别 ${file.name}，请选择一张图片替换当前参考图`);
             return;
         }
-        try {
-            const referenceId = references[index]?.id;
-            const replacement = await uploadReference(file, file.name);
-            setReferences((value) => value.map((item) => (item.id === referenceId ? replacement : item)));
+        const referenceId = references[index]?.id;
+        await referenceQueue.replace(() => uploadReference(file, file.name), (result) => {
+            if (result.status === "rejected") {
+                message.error(`${file.name}（${userFacingErrorMessage(result.reason, "参考图替换失败，请稍后再试")}）`);
+                return;
+            }
+            setReferences((value) => value.map((item) => item.id === referenceId ? { ...result.value, id: referenceId } : item));
             setPreviewReference(null);
             message.success("参考图已替换");
-        } catch (error) {
-            message.error(userFacingErrorMessage(error, "参考图替换失败，请稍后再试"));
-        }
+        });
     };
 
     const openReferenceReplacement = (index: number) => {
@@ -318,7 +340,7 @@ export default function ImagePage() {
         replaceFileInputRef.current?.click();
     };
 
-    const generate = () => {
+    const generate = (automatic = false) => {
         const agentTaskId = agentTaskIdRef.current;
         agentTaskIdRef.current = undefined;
         const text = prompt.trim();
@@ -345,6 +367,17 @@ export default function ImagePage() {
             return;
         }
 
+        if (referenceWarning && !automatic) {
+            modal.confirm({
+                title: "提示词中的参考图编号不存在",
+                content: `${referenceWarning}继续将按当前 ${snapshot.references.length} 张参考图生成，正常计算用量。`,
+                cancelText: "返回修改",
+                okText: "仍然生成",
+                autoFocusButton: "cancel",
+                onOk: () => { queueImageGeneration(snapshot, generationCount, agentTaskId); },
+            });
+            return;
+        }
         queueImageGeneration(snapshot, generationCount, agentTaskId);
     };
 
@@ -465,7 +498,7 @@ export default function ImagePage() {
 
     useEffect(() => {
         if (!autoRunToken) return;
-        void generate();
+        void generate(true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [autoRunToken]);
 
@@ -599,15 +632,8 @@ export default function ImagePage() {
         queueImageGeneration({ ...snapshot, config: restored.config }, 1);
     };
 
-    const addResultToReferences = async (image: GeneratedImage, index: number) => {
-        if (references.length >= activeImageCapabilities.maxReferences) {
-            message.warning(`当前模型最多支持 ${activeImageCapabilities.maxReferences} 张参考图`);
-            return;
-        }
-        const reference = await resultReference(image, index);
-        setReferences((value) => limitImageReferenceAdditions(value, [reference], activeImageCapabilities.maxReferences).items as ReferenceImage[]);
-        message.success("已追加为参考图");
-    };
+    const addResultToReferences = (image: GeneratedImage, index: number) =>
+        appendReferences([{ input: () => resultReference(image, index), name: `生成结果 ${index + 1}` }], "已追加为参考图");
 
     const restartFromResult = async (image: GeneratedImage, index: number) => {
         if (activeImageCapabilities.maxReferences < 1) {
@@ -617,7 +643,7 @@ export default function ImagePage() {
         const reference = await resultReference(image, index);
         selectImageGenerationJob(null);
         setPrompt("");
-        setReferences([reference]);
+        resetReferences([reference]);
         setSelectedLogIds([]);
         setPreviewLog(null);
         setResultView("results");
@@ -691,7 +717,7 @@ export default function ImagePage() {
         const repeatCount = Math.max(1, generationJob?.results.length || Number(snapshot.config.count) || 1);
         const restored = resolveImageModelSettings({ ...effectiveConfig, ...snapshot.config, model: selectedModel, imageModel: selectedModel, count: String(repeatCount) }, selectedModel, 10).config;
         setPrompt(snapshot.text);
-        setReferences(snapshot.references);
+        resetReferences(snapshot.references);
         updateConfig("imageModel", restored.imageModel);
         updateConfig("quality", restored.quality);
         updateConfig("imageQuality", restored.imageQuality);
@@ -795,22 +821,7 @@ export default function ImagePage() {
         if (payload.kind === "text") {
             setPrompt(payload.content);
         } else if (payload.kind === "image") {
-            const limited = limitImageReferenceAdditions(references, [payload], activeImageCapabilities.maxReferences);
-            if (!limited.added) {
-                message.warning(`当前模型最多支持 ${activeImageCapabilities.maxReferences} 张参考图`);
-                return;
-            }
-            const stored = await uploadImage(payload.dataUrl, { thumbnailMaxEdge: 1280 });
-            const reference = {
-                id: nanoid(),
-                name: payload.title,
-                type: stored.mimeType,
-                dataUrl: stored.url,
-                storageKey: stored.storageKey,
-                thumbnailKey: stored.thumbnailKey,
-                thumbnailUrl: stored.thumbnailUrl,
-            };
-            setReferences((value) => limitImageReferenceAdditions(value, [reference], activeImageCapabilities.maxReferences).items as ReferenceImage[]);
+            await appendReferences([{ input: payload.dataUrl, name: payload.title }]);
         } else {
             message.warning("生图工作台只能使用文本或图片资产");
         }
@@ -821,7 +832,7 @@ export default function ImagePage() {
         draftRestoredRef.current = true;
         selectImageGenerationJob(null);
         setPrompt("");
-        setReferences([]);
+        resetReferences([]);
         setSelectedLogIds([]);
         setPreviewLog(null);
         setResultView("results");
@@ -992,7 +1003,7 @@ export default function ImagePage() {
         setResultView("results");
         if (log.hasMask || log.mask) return;
         setPrompt(generationUserPrompt(log.prompt));
-        setReferences(log.references || []);
+        resetReferences(log.references || []);
         const selectedModel = log.config.imageModel || log.model;
         const restored = resolveImageModelSettings({ ...effectiveConfig, ...log.config, model: selectedModel, imageModel: selectedModel }, selectedModel, 10).config;
         updateConfig("imageModel", restored.imageModel);
@@ -1238,15 +1249,24 @@ export default function ImagePage() {
                                             }
                                         }}
                                         rows={4}
+                                        aria-describedby={referenceWarning ? "missing-image-references" : undefined}
                                         placeholder="描述画面主体、风格、构图、光线和用途（Ctrl+Enter 快速生成）"
                                     />
+                                    {referenceWarning && (
+                                        <p id="missing-image-references" role="status" className="mt-2 text-xs leading-5 text-amber-700 dark:text-amber-400">
+                                            {referenceWarning}
+                                        </p>
+                                    )}
                                 </div>
 
                                 <div className="min-w-0">
                                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                                         <div>
                                             <span className="text-base font-semibold">参考图</span>
-                                            <span className="ml-2 hidden text-xs text-stone-400 sm:inline">可上传、粘贴，点击图片预览，右上角可替换</span>
+                                            <span className="ml-2 text-sm tabular-nums text-muted-foreground" aria-live="polite">
+                                                {references.length}/{activeImageCapabilities.maxReferences}
+                                            </span>
+                                            <span className="ml-2 hidden text-xs text-muted-foreground sm:inline">点击预览，右上角可替换</span>
                                         </div>
                                         <div className="flex gap-2">
                                             <Button size="small" icon={<ClipboardPaste className="size-3.5" />} onClick={() => void addReferencesFromClipboard()}>
