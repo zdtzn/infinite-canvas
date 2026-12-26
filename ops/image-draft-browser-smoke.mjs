@@ -31,14 +31,18 @@ try {
         const page = await context.newPage();
         page.setDefaultTimeout(7500);
         const field = page.locator("textarea:visible").first();
+        // The textarea is visible but inert while IndexedDB opens. An early fill can send no input event.
+        const ready = page.getByRole("status").filter({ hasText: /已恢复本机草稿|草稿保存在本机|草稿已存本机/ }).first();
         const restored = async text => {
             await page.reload();
-            await page.getByRole("status").filter({ hasText: /已恢复本机草稿|草稿保存在本机|草稿已存本机/ }).first().waitFor();
+            await ready.waitFor();
             assert.equal(await field.inputValue(), text);
             assert.equal(await page.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith("image-reload:"))), false);
         };
         await page.goto(origin + "/image");
+        await ready.waitFor();
         await field.fill("初稿");
+        assert.equal(await field.inputValue(), "初稿");
         await page.getByText("草稿已存本机", { exact: true }).waitFor();
         await field.fill("最后一次改动");
         await restored("最后一次改动");
