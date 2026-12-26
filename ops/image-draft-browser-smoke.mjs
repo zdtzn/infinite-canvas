@@ -50,6 +50,18 @@ try {
         await field.press("End");
         await field.pressSequentially(keys);
         await restored("最后一次改动" + keys);
+        // Reloading one tab must not create a new "other tab" draft every time.
+        const drafts = await page.evaluate(() => new Promise((accept, reject) => {
+            const open = indexedDB.open("infinite-canvas");
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+                const keys = open.result.transaction("image_recipes").objectStore("image_recipes").getAllKeys();
+                keys.onsuccess = () => accept(keys.result.filter(key => key.startsWith("draft:")));
+                keys.onerror = () => reject(keys.error);
+                open.result.close();
+            };
+        }));
+        assert.equal(drafts.length, 1, "reloading the current tab created extra drafts");
         // Another tab changes the next default. This draft must keep its own count through a reload.
         const count = page.locator("input[type=number]:visible").last();
         assert.equal(await count.inputValue(), "1");
@@ -57,18 +69,32 @@ try {
         other.setDefaultTimeout(7500);
         await other.goto(origin + "/image");
         await other.getByText("已恢复本机草稿", { exact: true }).waitFor();
+        // An unedited copy must not start following the first tab after a refresh.
+        await field.fill("这份已另起新稿");
+        await page.getByText("草稿已存本机", { exact: true }).waitFor();
+        await other.reload();
+        await other.getByText("已恢复本机草稿", { exact: true }).waitFor();
+        assert.equal(await other.locator("textarea:visible").first().inputValue(), "最后一次改动" + keys);
+        // The draft shelf must not delete a live tab's only durable copy.
+        await other.getByRole("button", { name: "参考组合" }).click();
+        const originalRow = other.locator(".ant-modal").getByText("这份已另起新稿", { exact: true });
+        await originalRow.locator("xpath=../..").getByRole("button", { name: /删\s*除/ }).click();
+        await other.locator(".ant-popconfirm:visible").getByRole("button", { name: /删\s*除/ }).click();
+        await other.getByText(/另一标签页正在使用这份草稿/).waitFor();
+        await other.locator(".ant-modal:visible .ant-modal-close").click();
+        await originalRow.waitFor({ state: "hidden" });
         await other.getByRole("button", { name: "4 张", exact: true }).click();
         await other.getByText("草稿已存本机", { exact: true }).waitFor();
         assert.equal(await other.locator("input[type=number]:visible").last().inputValue(), "4");
         await other.close();
-        await restored("最后一次改动" + keys);
+        await restored("这份已另起新稿");
         assert.equal(await count.inputValue(), "1");
         await field.fill("");
         await restored("");
         assert.equal(await count.inputValue(), "4");
         assert.deepEqual(submissions.filter(path => path.startsWith("/api/jobs")), []);
         await context.close();
-        console.log(`PASS: ${width}px (locks: ${locks}) draft survives immediate reload after replacement, rapid typing and clearing`);
+        console.log(`PASS: ${width}px (locks: ${locks}) reload, copy isolation, active draft deletion guard, rapid typing and clearing`);
     }
 } finally {
     await browser.close();

@@ -66,7 +66,7 @@ export function useImageDraft(owner: string, defaults: AiConfig) {
     useEffect(() => {
         let active = true;
         if (!owner) return;
-        void loadTabDraft(owner).then(async ({ key, data, unsaved: interrupted }) => {
+        void loadTabDraft(owner, true).then(async ({ key, data, unsaved: interrupted }) => {
             const job = getImageGenerationSnapshot();
             const initial = data ? await readRecipe(data, resolveImageUrl) : job
                 ? { prompt: job.prompt, references: assignAliases(job.references), review: {} }

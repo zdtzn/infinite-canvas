@@ -3,7 +3,7 @@ import { BookMarked, Check, Pencil, Plus, Undo2 } from "lucide-react";
 import { nanoid } from "nanoid";
 import { useEffect, useState } from "react";
 import { changeRecipeReferences, removeRecipeReference, renameRecipeReference, resolveReferences, type ImageRecipe, type RecipeReference } from "@/lib/image-recipe";
-import { imageRecipeStore, listRecipes, readRecipe, recipeKey, saveRecipe, serializeRecipe } from "@/services/image-recipes";
+import { imageRecipeStore, listRecipes, readRecipe, recipeKey, removeOtherDraft, saveRecipe, serializeRecipe } from "@/services/image-recipes";
 import { resolveImageUrl } from "@/services/image-storage";
 import type { AiConfig } from "@/stores/use-config-store";
 import type { useImageDraft } from "./use-image-draft";
@@ -49,6 +49,13 @@ export function DraftTools({ draft, owner, config, busy, onNew }: {
         setTitle("");
         message.success("参考组合已存本机");
     });
+    const remove = (item: typeof items[number], isDraft: boolean) => run(async () => {
+        if (!isDraft) return imageRecipeStore.removeItem(item.key);
+        const result = await removeOtherDraft(item.key, item.data);
+        if (result === "busy") message.warning("另一标签页正在使用这份草稿，请先关闭该页再删除");
+        if (result === "changed") message.warning("这份草稿已有更新，本次未删除。请核对新内容。");
+    });
+
     const load = (item: typeof items[number], isDraft: boolean) => run(async () => {
         const next = await readRecipe(item.data, resolveImageUrl);
         if (isDraft) draft.replace(next, item.data.config);
@@ -91,7 +98,7 @@ export function DraftTools({ draft, owner, config, busy, onNew }: {
                                         <p className="truncate text-xs text-muted-foreground">{index ? new Date(item.data.updatedAt).toLocaleString("zh-CN") : item.data.references.map((slot) => "@" + slot.alias).join(" · ")} · {item.data.references.length} 张</p>
                                     </div>
                                     <Button size="small" disabled={busy || loading} onClick={() => load(item, !!index)}>{index ? "复制起稿" : "换用"}</Button>
-                                    <Popconfirm title={index ? "删除这份本机草稿？" : "删除组合？原图仍保留。"} okText="删除" cancelText="取消" onConfirm={() => run(() => imageRecipeStore.removeItem(item.key))}>
+                                    <Popconfirm title={index ? "删除这份本机草稿？" : "删除组合？原图仍保留。"} okText="删除" cancelText="取消" onConfirm={() => remove(item, Boolean(index))}>
                                         <Button size="small" type="text" danger disabled={loading}>删除</Button>
                                     </Popconfirm>
                                 </div>

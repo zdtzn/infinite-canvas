@@ -57,6 +57,52 @@ export async function listRecipes<T extends StoredRecipe = StoredRecipe>(owner: 
         .sort((a, b) => b.data.updatedAt - a.data.updatedAt);
 }
 
+const slotName = (id: string) => "danqing-" + id;
+
+// Older browsers cannot hold a Web Lock. Ask peers before removing an open slot.
+// The channel carries a liveness check only, never the prompt or account details.
+function watchDraftSlot(id: string) {
+    if (typeof BroadcastChannel === "undefined") return;
+    try {
+        const channel = new BroadcastChannel(slotName(id));
+        channel.onmessage = ({ data }) => { if (data === "check") channel.postMessage("busy"); };
+        window.addEventListener("pagehide", (event) => {
+            channel.close();
+            if (event.persisted) window.addEventListener("pageshow", () => watchDraftSlot(id), { once: true });
+        }, { once: true });
+    } catch { /* Storage partitions can disallow messaging. */ }
+}
+
+async function anotherTabUses(slot: string) {
+    if (typeof BroadcastChannel === "undefined") return false;
+    const channel = new BroadcastChannel(slot);
+    try {
+        return await new Promise<boolean>((resolve) => {
+            const timer = window.setTimeout(() => resolve(false), 250);
+            channel.onmessage = ({ data }) => {
+                if (data !== "busy") return;
+                window.clearTimeout(timer);
+                resolve(true);
+            };
+            channel.postMessage("check");
+        });
+    } finally { channel.close(); }
+}
+
+export async function removeOtherDraft(key: string, expected: StoredRecipe) {
+    const slot = slotName(key.slice(key.lastIndexOf(":") + 1));
+    const remove = async () => {
+        const current = await imageRecipeStore.getItem<StoredRecipe>(key);
+        if (current && JSON.stringify(current) !== JSON.stringify(expected)) return "changed";
+        if (current) await imageRecipeStore.removeItem(key);
+        return "removed";
+    };
+    if (navigator.locks) {
+        return navigator.locks.request(slot, { ifAvailable: true }, (lock) => lock ? remove() : "busy");
+    }
+    return await anotherTabUses(slot) ? "busy" : remove();
+}
+
 // Duplicated browser tabs can inherit sessionStorage. Only one live document may write a slot.
 let tab: Promise<{ id: string; previous: string }> | undefined;
 export function recipeTab() {
@@ -68,15 +114,32 @@ export function recipeTab() {
             try { sessionStorage.setItem(key, id); } catch { /* Use the in-memory identity */ }
             resolve({ id, previous });
         };
-        if (!navigator.locks) return assign(nanoid());
+        const fallback = () => {
+            // Duplicating a live page copies sessionStorage. Only a page that
+            // actually left (and cannot return from bfcache) may pass on its slot.
+            const handoff = key + ":vacant";
+            let id = nanoid();
+            try {
+                const vacant = sessionStorage.getItem(handoff);
+                sessionStorage.removeItem(handoff);
+                if (previous && vacant === previous) id = previous;
+                window.addEventListener("pagehide", (event) => {
+                    if (event.persisted) return;
+                    try { sessionStorage.setItem(handoff, id); } catch { /* Fall back to a fresh slot. */ }
+                });
+            } catch { /* No sessionStorage. Keep the new identity. */ }
+            watchDraftSlot(id);
+            assign(id);
+        };
+        if (!navigator.locks) return fallback();
         const claim = async (id: string): Promise<void> => {
-            await navigator.locks.request("danqing-" + id, { ifAvailable: true }, (lock) => {
+            await navigator.locks.request(slotName(id), { ifAvailable: true }, (lock) => {
                 if (!lock) return claim(nanoid());
                 assign(id);
                 return new Promise<void>(() => {}); // Held for this document's lifetime.
             });
         };
-        void claim(previous || nanoid()).catch(() => assign(nanoid()));
+        void claim(previous || nanoid()).catch(fallback);
     });
 }
 
@@ -117,27 +180,27 @@ export function restoreDraftReload(key: string, saved: StoredRecipe | null, stor
     }
 }
 
-export async function loadTabDraft(owner: string) {
+export async function loadTabDraft(owner: string, capture = false) {
     const { id, previous } = await recipeTab();
     const key = recipeKey(owner, "draft", id);
     await recipeWrites(key);
     const current = await imageRecipeStore.getItem<StoredRecipe>(key);
     // A copied tab or a browser without Web Locks gets a new write key.
     // Read the old slot once, then only ever save to this document's own key.
-    const source = !current && previous ? recipeKey(owner, "draft", previous) : key;
+    const pending = restoreDraftReload(key, current);
+    const source = !pending && !current && previous ? recipeKey(owner, "draft", previous) : key;
     const saved = source === key ? current : await imageRecipeStore.getItem<StoredRecipe>(source);
-    const interrupted = restoreDraftReload(source, saved);
-    if (interrupted) {
-        try {
-            await saveRecipe(key, interrupted);
-            clearDraftReload(source, interrupted);
-            return { key, data: interrupted };
-        } catch {
-            if (source !== key && stageDraftReload(key, interrupted)) clearDraftReload(source, interrupted);
-            return { key, data: interrupted, unsaved: true };
-        }
+    const interrupted = source === key ? pending : restoreDraftReload(source, saved);
+    const data = interrupted || saved || (await listRecipes(owner, "draft"))[0]?.data;
+    // A second editor must own the exact recipe it displayed, even before the first
+    // keystroke. The home screen only previews the latest draft and never forks it.
+    if (!data || (!interrupted && (current || !capture))) return { key, data };
+    try {
+        await saveRecipe(key, data);
+        if (interrupted) clearDraftReload(source, data);
+        return { key, data };
+    } catch {
+        if (stageDraftReload(key, data) && source !== key && interrupted) clearDraftReload(source, data);
+        return { key, data, unsaved: true };
     }
-    if (saved) return { key, data: saved };
-    const drafts = await listRecipes(owner, "draft");
-    return { key, data: drafts[0]?.data };
 }
