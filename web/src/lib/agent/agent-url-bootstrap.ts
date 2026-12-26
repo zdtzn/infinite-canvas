@@ -13,3 +13,9 @@ export function readAgentUrlBootstrap(hash: string) {
     const remaining = params.toString();
     return { url, token, remainingHash: remaining ? `#${remaining}` : "" };
 }
+
+// Project selection is independent from opening the local connection panel.
+// Fragment bootstrap is handled by AgentRuntime, including malformed credentials.
+export function requestsAgentSetup(query: URLSearchParams) {
+    return query.get("mode") === "choose" || query.get("agent") === "connect";
+}

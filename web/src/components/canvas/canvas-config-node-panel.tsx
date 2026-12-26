@@ -1,6 +1,10 @@
 import { Image as ImageIcon, LoaderCircle, MessageSquare, Music2, Play, Settings2, Square, Video } from "lucide-react";
-import { Button, Segmented } from "antd";
+import { Button, Segmented, theme as antdTheme } from "antd";
 
+import { Link } from "react-router-dom";
+import { getGenerationCount } from "@/lib/canvas/canvas-generation-helpers";
+import { useCultivationProfile } from "@/features/cultivation/queries";
+import { imageCostPreview } from "@/features/cultivation/utils";
 import { ModelPicker } from "@/components/model-picker";
 import { defaultConfig, resolveModelForCapability, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -28,6 +32,9 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const mode = node.metadata?.generationMode || "image";
     const config = buildNodeConfig(globalConfig, node, mode);
+    const { token } = antdTheme.useToken();
+    const { data: profile } = useCultivationProfile();
+    const cost = mode === "image" && profile ? imageCostPreview(profile, getGenerationCount(config.count)) : null;
     const references = [
         { label: "提示词", count: inputSummary.textCount, unit: "个" },
         { label: "参考图", count: inputSummary.imageCount, unit: "张" },
@@ -43,7 +50,11 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
         <div className="flex h-full w-full cursor-move flex-col px-3 pb-3 pt-7 text-sm" style={{ color: theme.node.text }} onWheel={(event) => event.stopPropagation()}>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="shrink-0 text-sm font-semibold">生成配置</div>
-                <div className="w-full min-w-0 cursor-default" onMouseDown={(event) => event.stopPropagation()}>
+                {cost && <Link to="/wallet" className="nodrag text-xs hover:underline" onPointerDown={(event) => event.stopPropagation()}
+                    style={{ color: cost.insufficient ? token.colorWarningText : theme.node.label }} title="查看可用额度及结算说明，未生成部分按结算返还">
+                    {cost.insufficient ? "余额不足 · " : ""}{cost.label}
+                </Link>}
+                <div className="w-full min-w-0 cursor-default" onPointerDown={(event) => event.stopPropagation()}>
                     <Segmented
                         block
                         className="canvas-config-mode !rounded-md !p-0.5"
@@ -106,7 +117,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                 <button
                     type="button"
                     className="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs transition hover:bg-black/5 dark:hover:bg-white/10"
-                    onMouseDown={(event) => event.stopPropagation()}
+                    onPointerDown={(event) => event.stopPropagation()}
                     onClick={onComposerToggle}
                 >
                     <Settings2 className="size-3.5" />
@@ -114,7 +125,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                 </button>
             </div>
 
-            <div className="mb-2 grid min-w-0 cursor-default grid-cols-[minmax(0,1fr)_148px] items-center gap-2" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="mb-2 grid min-w-0 cursor-default grid-cols-[minmax(0,1fr)_148px] items-center gap-2" onPointerDown={(event) => event.stopPropagation()}>
                 <ModelPicker className="canvas-compact-control h-10" config={config} value={config.model} onChange={(model) => onConfigChange(node.id, { model })} capability={mode} onMissingConfig={() => openConfigDialog(true)} fullWidth />
                 {mode === "video" ? (
                     <CanvasVideoSettingsPopover
@@ -154,8 +165,8 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                 type="primary"
                 className="imperial-generate-button mt-auto !h-9 !w-full !cursor-pointer !rounded-lg"
                 danger={isRunning}
-                disabled={!isRunning && !canGenerate}
-                onMouseDown={(event) => event.stopPropagation()}
+                disabled={!isRunning && (!canGenerate || cost?.insufficient)}
+                onPointerDown={(event) => event.stopPropagation()}
                 onClick={() => {
                     if (isRunning) {
                         onStop(node.id);

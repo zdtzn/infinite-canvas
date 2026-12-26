@@ -1,9 +1,12 @@
 import { Archive, ArrowLeft, ArrowRight, BookOpen, CheckSquare, ChevronDown, ClipboardPaste, Eye, FolderPlus, ImagePlus, LoaderCircle, PenLine, Plus, RefreshCw, RotateCcw, Scan, Search, SlidersHorizontal, Sparkles, Trash2, Upload } from "lucide-react";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { App, Button, Checkbox, Input, Modal, Pagination, Popover, Select, Tag, Tooltip } from "antd";
 
+import { changeRecipeReferences, duplicateImageJob, removeRecipeReference, resolveReferences, type RecipeReference } from "@/lib/image-recipe";
+import { DraftTools, ReferenceBindings } from "./draft-tools";
+import { useImageDraft } from "./use-image-draft";
 import { ModelPicker } from "@/components/model-picker";
 import { ImagePromptOptimizer } from "@/components/prompts/image-prompt-optimizer";
 import { usePromptAdoption, usePromptTransfer } from "@/hooks/use-prompt-adoption";
@@ -117,14 +120,18 @@ function getLogStore() {
 }
 
 export default function ImagePage() {
+    const owner = useUserStore((state) => PUBLIC_MODE ? state.user?.id || "" : "local");
+    return <ImageWorkspace key={owner} historyUserId={owner} />;
+}
+
+function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
     const { message, modal } = App.useApp();
     const navigate = useNavigate();
+    const location = useLocation();
     const queryClient = useQueryClient();
     const { data: cultivationProfile } = useCultivationProfile();
     const { generationSuccessMessage, isDouEmperor } = useImperialMode();
     const imperialGenerationCue = useImperialGenerationCue();
-    const authenticatedUserId = useUserStore((state) => state.user?.id || "");
-    const historyUserId = PUBLIC_MODE ? authenticatedUserId : "local";
     const resultTransferLifetimeRef = useRef({ mounted: false, version: 0 });
     useEffect(() => {
         const lifetime = resultTransferLifetimeRef.current;
@@ -142,17 +149,37 @@ export default function ImagePage() {
     }, []);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const replaceFileInputRef = useRef<HTMLInputElement>(null);
-    const replacementIndexRef = useRef<number | null>(null);
+    const replacementIdRef = useRef<string | null>(null);
+    const promptInput = useRef<React.ComponentRef<typeof Input.TextArea>>(null);
+    const main = useRef<HTMLElement>(null);
+    const [pane, setPane] = useState<"editor" | "results">("editor");
+    const showPane = (value: typeof pane) => {
+        setPane(value);
+        main.current?.scrollTo({ top: 0 });
+    };
     const effectiveConfig = useEffectiveConfig();
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const assets = useAssetStore((state) => state.assets);
     const saveAsset = useAssetStore((state) => state.saveAsset);
-    const [prompt, setPrompt] = useState("");
-    const adoptPrompt = usePromptAdoption(prompt, setPrompt, historyUserId);
-    usePromptTransfer(adoptPrompt);
-    const [references, setReferences] = useState<ReferenceImage[]>([]);
+    const draft = useImageDraft(historyUserId, effectiveConfig);
+    const { recipe, setRecipe, setPrompt, remember } = draft;
+    const { prompt, references } = recipe;
+    const adoptText = useCallback((value: string) => { remember(); setPrompt(value); }, [remember, setPrompt]);
+    const adoptPrompt = usePromptAdoption(prompt, adoptText, historyUserId);
+    usePromptTransfer(adoptPrompt, draft.ready);
+    const insertMention = (token: string) => {
+        const field = promptInput.current?.resizableTextArea?.textArea;
+        const start = field?.selectionStart ?? prompt.length;
+        const end = field?.selectionEnd ?? prompt.length;
+        const text = (start && !/\s/.test(prompt[start - 1]) ? " " : "") + token + " ";
+        setPrompt(prompt.slice(0, start) + text + prompt.slice(end));
+        requestAnimationFrame(() => {
+            field?.focus({ preventScroll: true });
+            field?.setSelectionRange(start + text.length, start + text.length);
+        });
+    };
     const [referenceUploads, setReferenceUploads] = useState(0);
     const referenceUploadsRef = useRef(0);
     const [referenceQueue] = useState(() => new ReferenceUploads((pending) => {
@@ -197,9 +224,16 @@ export default function ImagePage() {
     const updateAgentTask = useWorkbenchAgentStore((state) => state.updateTask);
     const processedCommandRef = useRef(0);
     const agentTaskIdRef = useRef<string | undefined>(undefined);
-    const draftRestoredRef = useRef(false);
     const generationJob = useSyncExternalStore(subscribeImageGeneration, getImageGenerationSnapshot, getImageGenerationSnapshot);
     const generationJobs = useSyncExternalStore(subscribeImageGeneration, getImageGenerationJobsSnapshot, getImageGenerationJobsSnapshot);
+
+    useEffect(() => {
+        if (!location.state?.imageTask || !draft.ready) return;
+        const { imageTask, ...state } = location.state;
+        if (generationJobs.some((job) => job.id === imageTask)) selectImageGenerationJob(imageTask);
+        setPane("results");
+        navigate(location.pathname + location.search + location.hash, { state, replace: true });
+    }, [location, navigate, draft.ready, generationJobs]);
 
     const model = effectiveConfig.imageModel || effectiveConfig.model;
     const resolvedImageSettings = resolveImageModelSettings(effectiveConfig, model, 10);
@@ -210,7 +244,10 @@ export default function ImagePage() {
     const requiredCapabilities = requiredCultivationCapabilities({ model, quality: requestImageConfig.quality, referenceCount: references.length, hasMask: false });
     const referenceLimitReason = references.length > activeImageCapabilities.maxReferences ? `当前模型最多支持 ${activeImageCapabilities.maxReferences} 张参考图，请先移除多余图片` : null;
     const generationBlockReason =
-        (referenceUploads ? "参考图正在处理中，请稍候" : null) || referenceLimitReason ||
+        (!draft.ready ? "正在恢复本机草稿" : null) ||
+        (referenceUploads ? "参考图正在处理中，请稍候" : null) ||
+        (references.some((item) => !item.dataUrl) ? "有参考图缺失，请补图或明确移除" : null) ||
+        (Object.keys(recipe.review).length ? "请先核对变动的参考图编号" : null) || referenceLimitReason ||
         (cultivationProfile
             ? cultivationGenerationBlockReason({
                   remainingToday: cultivationProfile.remainingToday,
@@ -246,40 +283,60 @@ export default function ImagePage() {
         });
     const archivedResultSignature = archivedGenerationImages.map((image) => `${image.id}:${image.dataUrl}`).join("|");
 
-    useEffect(() => {
-        if (!generationJob || draftRestoredRef.current) return;
-        draftRestoredRef.current = true;
-        setPrompt((value) => value || generationJob.prompt);
-        setReferences((value) => (value.length ? value : generationJob.references));
-    }, [generationJob?.id]);
-
-    const resetReferences = (next: ReferenceImage[]) => {
+    const replaceDraft = (prompt: string, references: ReferenceImage[]) => {
         referenceQueue.reset();
-        setReferences(next);
+        draft.replace({ prompt, references, review: {} });
+        showPane("editor");
+    };
+
+    const reorder = (index: number, offset: number) => {
+        remember();
+        setRecipe((value) => changeRecipeReferences(value, moveListItem(value.references, index, offset)));
+    };
+
+    const remove = (item: RecipeReference) => {
+        const next = removeRecipeReference(recipe, item.id);
+        if (!item.dataUrl && next.references.length === references.length) {
+            modal.confirm({
+                title: "同时移除这张图的名称引用？",
+                content: "提示词中的 @" + item.alias + " 会一并移除。也可以保留位置并补图。",
+                okText: "同时移除", cancelText: "保留位置", focusable: { autoFocusButton: "cancel" },
+                onOk: () => draft.replace(removeRecipeReference(recipe, item.id, true)),
+            });
+        } else {
+            draft.replace(next);
+            if (next.references.length === references.length) message.info("已保留引用位置，点击补图或撤销");
+        }
     };
 
     const uploadReference = async (input: Blob | string, name: string): Promise<ReferenceImage> => {
-        const image = await uploadImage(input, { thumbnailMaxEdge: 1280 });
+        const image = await uploadImage(input, { thumbnailMaxEdge: 1280, expectedUserId: PUBLIC_MODE ? historyUserId : undefined });
         return { id: nanoid(), name, type: image.mimeType, dataUrl: image.url, storageKey: image.storageKey, thumbnailKey: image.thumbnailKey, thumbnailUrl: image.thumbnailUrl };
     };
 
     const appendReferences = async (entries: Array<{ input: Blob | string | (() => Promise<ReferenceImage>); name: string }>, successMessage?: string) => {
         const limit = activeImageCapabilities.maxReferences;
-        const { accepted, rejected } = limitImageReferenceAdditions(references, entries, limit - referenceQueue.reserved);
+        const { accepted, rejected } = limitImageReferenceAdditions(references, entries, limit);
         if (rejected) message.warning(`当前模型最多支持 ${limit} 张参考图，已忽略 ${rejected} 张`);
-        if (!accepted.length) return;
+        if (!accepted.length || !draft.ready) return;
+        // Reserve visible positions immediately. Rejected or interrupted uploads keep their slots.
+        const slots = accepted.map(({ name }) => ({ id: nanoid(), name, type: "", dataUrl: "" }));
+        setRecipe((value) => changeRecipeReferences(value, [...value.references, ...slots]));
         await referenceQueue.append(
             accepted.map(({ input, name }) => typeof input === "function" ? input : () => uploadReference(input, name)),
             (results) => {
-                const added: ReferenceImage[] = [];
+                const added = new Map<string, ReferenceImage>();
                 const failures: string[] = [];
                 results.forEach((result, index) => {
-                    if (result.status === "fulfilled") added.push(result.value);
+                    if (result.status === "fulfilled") added.set(slots[index].id, result.value);
                     else failures.push(`${accepted[index].name}（${userFacingErrorMessage(result.reason, "无法读取或上传，请检查后重试")}）`);
                 });
-                if (added.length) setReferences((value) => [...value, ...added]);
-                if (failures.length) message.error(`未添加 ${failures.length} 张参考图，${failures.slice(0, 3).join("、")}${failures.length > 3 ? "等" : ""}`);
-                else if (successMessage) message.success(successMessage.replace("{count}", String(added.length)));
+                setRecipe((value) => ({ ...value, references: value.references.map((slot) => {
+                    const item = added.get(slot.id);
+                    return item ? { ...item, id: slot.id, alias: slot.alias } : slot;
+                }) }));
+                if (failures.length) message.error(`${failures.length} 张参考图未就绪，已保留位置。${failures.slice(0, 3).join("、")}${failures.length > 3 ? "等" : ""}`);
+                else if (successMessage) message.success(successMessage.replace("{count}", String(added.size)));
             },
         );
     };
@@ -316,27 +373,28 @@ export default function ImagePage() {
         }
     };
 
-    const replaceReference = async (index: number, selected?: File) => {
+    const replaceReference = async (referenceId: string, selected?: File) => {
         if (!selected) return;
         const file = normalizeMediaFile(selected);
         if (!file.type.startsWith("image/")) {
             message.warning(`无法识别 ${file.name}，请选择一张图片替换当前参考图`);
             return;
         }
-        const referenceId = references[index]?.id;
+        if (!references.some((slot) => slot.id === referenceId)) return;
+        remember();
         await referenceQueue.replace(() => uploadReference(file, file.name), (result) => {
             if (result.status === "rejected") {
                 message.error(`${file.name}（${userFacingErrorMessage(result.reason, "参考图替换失败，请稍后再试")}）`);
                 return;
             }
-            setReferences((value) => value.map((item) => item.id === referenceId ? { ...result.value, id: referenceId } : item));
+            setRecipe((value) => changeRecipeReferences(value, value.references.map((item) => item.id === referenceId ? { ...result.value, id: referenceId, alias: item.alias } : item)));
             setPreviewReference(null);
-            message.success("参考图已替换");
+            message.success("已替换参考图，名称引用已沿用");
         });
     };
 
     const openReferenceReplacement = (index: number) => {
-        replacementIndexRef.current = index;
+        replacementIdRef.current = references[index]?.id || null;
         replaceFileInputRef.current?.click();
     };
 
@@ -367,18 +425,56 @@ export default function ImagePage() {
             return;
         }
 
-        if (referenceWarning && !automatic) {
+        snapshot.text = resolveReferences(recipe).trim();
+        const lifetime = resultTransferLifetimeRef.current;
+        const version = lifetime.version;
+        const submit = () => {
+            if (!lifetime.mounted || lifetime.version !== version) return;
+            if (queueImageGeneration(snapshot, generationCount, agentTaskId)) draft.markSubmitted();
+        };
+        const checkDuplicate = () => {
+            const original = duplicateImageJob(getImageGenerationJobsSnapshot(), snapshot, generationCount);
+            if (!original) return submit();
+            const view = () => {
+                selectImageGenerationJob(original.id);
+                setPreviewLog(null);
+                setResultView("results");
+                showPane("results");
+                if (agentTaskId) updateAgentTask(agentTaskId, { status: "failed", error: "相同配方尚未结束，已打开原任务" });
+            };
+            const dialog = modal.confirm({
+                title: original.status === "running" ? "相同配方正在生成" : "相同配方的提交结果未确认",
+                content: `再次提交会新建一组 ${generationCount} 张图片，原任务可能仍会完成。${cultivationProfile?.unlimited ? "当前生图次数不限。" : "两组任务可能分别计费。"}`,
+                okText: "查看原任务",
+                cancelText: "返回",
+                onOk: view,
+                onCancel: () => { if (agentTaskId) updateAgentTask(agentTaskId, { status: "failed", error: "已取消重复提交" }); },
+                footer: (_, { CancelBtn, OkBtn }) => (
+                    <div className="flex flex-wrap justify-end gap-2">
+                        <CancelBtn />
+                        <Button onClick={() => { dialog.destroy(); submit(); }}>确认另建一组</Button>
+                        <OkBtn />
+                    </div>
+                ),
+            });
+        };
+        if (referenceWarning && automatic) {
+            message.warning(referenceWarning);
+            if (agentTaskId) updateAgentTask(agentTaskId, { status: "failed", error: referenceWarning });
+            return;
+        }
+        if (referenceWarning) {
             modal.confirm({
                 title: "提示词中的参考图编号不存在",
                 content: `${referenceWarning}继续将按当前 ${snapshot.references.length} 张参考图生成，正常计算用量。`,
                 cancelText: "返回修改",
                 okText: "仍然生成",
                 autoFocusButton: "cancel",
-                onOk: () => { queueImageGeneration(snapshot, generationCount, agentTaskId); },
+                onOk: checkDuplicate,
             });
             return;
         }
-        queueImageGeneration(snapshot, generationCount, agentTaskId);
+        checkDuplicate();
     };
 
     const queueImageGeneration = (snapshot: ImageGenerationSnapshot, count: number, agentTaskId?: string) => {
@@ -387,6 +483,7 @@ export default function ImagePage() {
         if (agentTaskId) updateAgentTask(agentTaskId, { status: "running", error: undefined });
         setResultView("results");
         setPreviewLog(null);
+        showPane("results");
         const jobId = startImageGeneration(
             snapshot,
             count,
@@ -486,15 +583,15 @@ export default function ImagePage() {
 
     // 响应 Agent 面板下发的生图命令：填入提示词，并按需自动触发生成。
     useEffect(() => {
-        if (!imageCommand || imageCommand.nonce === processedCommandRef.current) return;
+        if (!draft.ready || !imageCommand || imageCommand.nonce === processedCommandRef.current) return;
         processedCommandRef.current = imageCommand.nonce;
         clearImageCommand();
-        if (typeof imageCommand.prompt === "string") setPrompt(imageCommand.prompt);
+        if (typeof imageCommand.prompt === "string") adoptText(imageCommand.prompt);
         if (imageCommand.run) {
             agentTaskIdRef.current = imageCommand.taskId;
             setAutoRunToken((value) => value + 1);
         }
-    }, [imageCommand, clearImageCommand]);
+    }, [draft.ready, imageCommand, clearImageCommand, adoptText]);
 
     useEffect(() => {
         if (!autoRunToken) return;
@@ -642,8 +739,7 @@ export default function ImagePage() {
         }
         const reference = await resultReference(image, index);
         selectImageGenerationJob(null);
-        setPrompt("");
-        resetReferences([reference]);
+        replaceDraft("", [reference]);
         setSelectedLogIds([]);
         setPreviewLog(null);
         setResultView("results");
@@ -716,8 +812,7 @@ export default function ImagePage() {
         const selectedModel = snapshot.config.imageModel || snapshot.config.model;
         const repeatCount = Math.max(1, generationJob?.results.length || Number(snapshot.config.count) || 1);
         const restored = resolveImageModelSettings({ ...effectiveConfig, ...snapshot.config, model: selectedModel, imageModel: selectedModel, count: String(repeatCount) }, selectedModel, 10).config;
-        setPrompt(snapshot.text);
-        resetReferences(snapshot.references);
+        replaceDraft(snapshot.text, snapshot.references);
         updateConfig("imageModel", restored.imageModel);
         updateConfig("quality", restored.quality);
         updateConfig("imageQuality", restored.imageQuality);
@@ -819,7 +914,7 @@ export default function ImagePage() {
 
     const insertPickedAsset = async (payload: InsertAssetPayload) => {
         if (payload.kind === "text") {
-            setPrompt(payload.content);
+            adoptPrompt(payload.content);
         } else if (payload.kind === "image") {
             await appendReferences([{ input: payload.dataUrl, name: payload.title }]);
         } else {
@@ -829,10 +924,8 @@ export default function ImagePage() {
     };
 
     const createSession = () => {
-        draftRestoredRef.current = true;
         selectImageGenerationJob(null);
-        setPrompt("");
-        resetReferences([]);
+        replaceDraft("", []);
         setSelectedLogIds([]);
         setPreviewLog(null);
         setResultView("results");
@@ -1002,8 +1095,7 @@ export default function ImagePage() {
         setPreviewLog(log);
         setResultView("results");
         if (log.hasMask || log.mask) return;
-        setPrompt(generationUserPrompt(log.prompt));
-        resetReferences(log.references || []);
+        replaceDraft(generationUserPrompt(log.prompt), log.references || []);
         const selectedModel = log.config.imageModel || log.model;
         const restored = resolveImageModelSettings({ ...effectiveConfig, ...log.config, model: selectedModel, imageModel: selectedModel }, selectedModel, 10).config;
         updateConfig("imageModel", restored.imageModel);
@@ -1162,15 +1254,28 @@ export default function ImagePage() {
             >
                 {generateButtonLabel}
             </Button>
+            {activeJobCount > 0 && <button type="button" className="mt-2 w-full text-center text-sm text-primary lg:hidden" onClick={() => showPane("results")}>
+                {activeJobCount} 组进行中 · 查看任务
+            </button>}
             {generationBlockReason ? (
-                <div className="mt-2 text-center text-xs text-amber-600 dark:text-amber-400">{generationBlockReason}</div>
+                <div className="mt-2 text-center text-xs text-amber-700 dark:text-amber-400">{generationBlockReason}
+                    {generationBlockReason.includes("灵卷") && <button type="button" className="ml-2 underline" onClick={() => navigate("/wallet")}>查看余额与记录</button>}
+                </div>
             ) : null}
         </>
     );
 
     return (
         <div className="flex h-full flex-col overflow-hidden bg-background text-foreground">
-            <main
+            <div className="mx-3 mt-2 flex shrink-0 rounded-lg bg-muted p-1 text-sm lg:hidden" role="group" aria-label="丹青台视图">
+                {(["editor", "results"] as const).map((name) => (
+                    <button type="button" key={name} aria-pressed={pane === name} onClick={() => showPane(name)}
+                        className="min-h-9 flex-1 rounded-md text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-sm">
+                        {name === "editor" ? "起稿" : `任务与结果${activeJobCount ? " · " + activeJobCount + " 组进行中" : ""}`}
+                    </button>
+                ))}
+            </div>
+            <main ref={main}
                 className="min-h-0 flex-1 overflow-y-auto p-3 lg:overflow-hidden"
                 onPaste={(event) => {
                     const files = getClipboardImageFiles(event.clipboardData);
@@ -1183,7 +1288,7 @@ export default function ImagePage() {
                 }}
             >
                 <section className="grid min-h-0 min-w-0 w-full gap-3 lg:h-full lg:grid-cols-[minmax(380px,460px)_minmax(0,1fr)]">
-                    <div className="flex min-h-0 min-w-0 flex-col rounded-lg border border-stone-200 bg-card shadow-sm dark:border-stone-800 lg:h-full">
+                    <div inert={!draft.ready} className={`${pane === "editor" ? "flex" : "hidden lg:flex"} min-h-0 min-w-0 flex-col rounded-lg border border-stone-200 bg-card shadow-sm dark:border-stone-800 lg:h-full`}>
                         <div className="thin-scrollbar min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 lg:p-5">
                             {/* 丹青台 · 场景横幅(仅 UI,逻辑不变) */}
                             <div className="relative mb-4 overflow-hidden rounded-lg">
@@ -1198,6 +1303,7 @@ export default function ImagePage() {
                                 </div>
                             </div>
 
+                            <DraftTools draft={draft} owner={historyUserId} config={effectiveConfig} busy={Boolean(referenceUploads)} onNew={createSession} />
                             <div className="space-y-4">
                                 <div>
                                     <div className="mb-2 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -1213,7 +1319,7 @@ export default function ImagePage() {
                                                     editMode: references.length > 0,
                                                     source: "workbench",
                                                 }}
-                                                onAdopt={setPrompt}
+                                                onAdopt={adoptText}
                                             />
                                             <Button
                                                 className="min-w-0"
@@ -1240,6 +1346,7 @@ export default function ImagePage() {
                                         </div>
                                     </div>
                                     <Input.TextArea
+                                        ref={promptInput}
                                         value={prompt}
                                         onChange={(event) => setPrompt(event.target.value)}
                                         onKeyDown={(event) => {
@@ -1252,6 +1359,7 @@ export default function ImagePage() {
                                         aria-describedby={referenceWarning ? "missing-image-references" : undefined}
                                         placeholder="描述画面主体、风格、构图、光线和用途（Ctrl+Enter 快速生成）"
                                     />
+                                    <ReferenceBindings draft={draft} onInsert={insertMention} busy={Boolean(referenceUploads)} />
                                     {referenceWarning && (
                                         <p id="missing-image-references" role="status" className="mt-2 text-xs leading-5 text-amber-700 dark:text-amber-400">
                                             {referenceWarning}
@@ -1297,11 +1405,18 @@ export default function ImagePage() {
                                     >
                                         {references.map((item, index) => (
                                             <div key={item.id} className="group relative size-24 shrink-0 overflow-hidden rounded-md border border-stone-200 bg-stone-100 dark:border-stone-800 dark:bg-stone-900 sm:size-28">
-                                                <button type="button" className="block size-full cursor-zoom-in p-0" onClick={() => setPreviewReference(item)} aria-label={`预览${imageReferenceLabel(index)}：${item.name}`}>
-                                                    <img src={item.thumbnailUrl || item.dataUrl} alt={item.name} className="size-full object-cover" decoding="async" />
-                                                </button>
+                                                {item.dataUrl ? <button type="button" className="block size-full cursor-zoom-in p-0" onClick={() => setPreviewReference(item)} aria-label={`预览${imageReferenceLabel(index)}：${item.name}`}>
+                                                    <img src={item.thumbnailUrl || item.dataUrl} alt={item.name} className="size-full object-cover" decoding="async"
+                                                        onError={() => setRecipe((value) => ({ ...value, references: value.references.map((slot) => {
+                                                            if (slot !== item) return slot;
+                                                            return item.thumbnailUrl ? { ...item, thumbnailUrl: undefined } : { ...item, dataUrl: "" };
+                                                        }) }))} />
+                                                </button> : <button type="button" className="size-full pt-3 text-xs text-amber-700 dark:text-amber-400" disabled={!!referenceUploads}
+                                                    onClick={() => openReferenceReplacement(index)} aria-label={`补图${index + 1}：${item.name}`}>
+                                                    {referenceUploads ? "处理中…" : "缺图 · 点击补图"}
+                                                </button>}
                                                 <span className="pointer-events-none absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{imageReferenceLabel(index)}</span>
-                                                <ReferenceOrderButtons index={index} total={references.length} onMove={(offset) => setReferences((value) => moveListItem(value, index, offset))} />
+                                                <ReferenceOrderButtons index={index} total={references.length} onMove={(offset) => reorder(index, offset)} />
                                                 <Tooltip title="替换参考图">
                                                     <button
                                                         type="button"
@@ -1321,7 +1436,7 @@ export default function ImagePage() {
                                                         className="absolute right-1 top-1 flex size-6 items-center justify-center rounded bg-black/60 text-white transition-opacity md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
                                                         onClick={(event) => {
                                                             event.stopPropagation();
-                                                            setReferences((value) => value.filter((ref) => ref.id !== item.id));
+                                                            remove(item);
                                                         }}
                                                         aria-label="移除参考图"
                                                     >
@@ -1373,7 +1488,7 @@ export default function ImagePage() {
                         </div>
                     </div>
 
-                    <section className="relative min-h-0 overflow-hidden rounded-lg border border-stone-200 bg-card shadow-sm dark:border-stone-800 lg:h-full">
+                    <section className={`${pane === "results" ? "block" : "hidden lg:block"} relative min-h-0 overflow-hidden rounded-lg border border-stone-200 bg-card shadow-sm dark:border-stone-800 lg:h-full`}>
                         <div className="thin-scrollbar relative min-h-0 overflow-y-auto p-4 lg:h-full lg:p-5">
                             <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                                 <div className="flex min-w-0 items-center gap-2">
@@ -1623,9 +1738,9 @@ export default function ImagePage() {
                 accept="image/*"
                 className="hidden"
                 onChange={(event) => {
-                    const index = replacementIndexRef.current;
-                    replacementIndexRef.current = null;
-                    if (index !== null) void replaceReference(index, Array.from(event.target.files || [])[0]);
+                    const id = replacementIdRef.current;
+                    replacementIdRef.current = null;
+                    if (id !== null) void replaceReference(id, Array.from(event.target.files || [])[0]);
                     event.target.value = "";
                 }}
             />
@@ -2185,7 +2300,7 @@ function ReferenceOrderButtons({ index, total, onMove }: { index: number; total:
         <div className="absolute inset-x-1 bottom-1 flex justify-between">
             <Button
                 size="small"
-                className="!h-6 !w-6 !min-w-6 !rounded-full !bg-white/85 !p-0 !shadow-sm"
+                className="!h-6 !w-6 !min-w-6 !rounded-full !bg-white/85 !p-0 !text-stone-800 !shadow-sm disabled:!text-stone-400"
                 icon={<ArrowLeft className="size-3" />}
                 disabled={index <= 0}
                 onClick={(event) => {
@@ -2196,7 +2311,7 @@ function ReferenceOrderButtons({ index, total, onMove }: { index: number; total:
             />
             <Button
                 size="small"
-                className="!h-6 !w-6 !min-w-6 !rounded-full !bg-white/85 !p-0 !shadow-sm"
+                className="!h-6 !w-6 !min-w-6 !rounded-full !bg-white/85 !p-0 !text-stone-800 !shadow-sm disabled:!text-stone-400"
                 icon={<ArrowRight className="size-3" />}
                 disabled={index >= total - 1}
                 onClick={(event) => {

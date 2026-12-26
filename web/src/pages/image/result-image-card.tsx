@@ -44,6 +44,13 @@ export function ResultImageCard({
     const [continuationPending, setContinuationPending] = useState(false);
     const [archivePending, setArchivePending] = useState(false);
     const recoveryPending = image.persisted === false;
+    const [delayed, setDelayed] = useState(false);
+    useEffect(() => {
+        setDelayed(false);
+        if (!recoveryPending || image.archiveError || archivePending) return;
+        const timer = setTimeout(() => setDelayed(true), 60_000);
+        return () => clearTimeout(timer);
+    }, [image.id, image.archiveError, recoveryPending, archivePending]);
     const previewImageUrl = image.thumbnailUrl || image.dataUrl;
 
     const continueCreation = async (action: ResultContinueAction) => {
@@ -106,9 +113,9 @@ export function ResultImageCard({
                 {recoveryPending ? (
                     <div className="flex items-center justify-between gap-2">
                         <p role="status" className="text-xs text-stone-500 dark:text-stone-400">
-                            {image.archiveError ? `保存失败 · ${image.archiveError}` : "保存中 · 图片已生成，正在保存到素材库"}
+                            {image.archiveError ? `保存失败 · ${image.archiveError}` : delayed ? "保存时间较长 · 可重试保存，不会再次生图" : "保存中 · 图片已生成，正在保存到素材库"}
                         </p>
-                        {onRetryArchive ? <Button size="small" type="text" loading={archivePending} onClick={async () => {
+                        {onRetryArchive && (image.archiveError || delayed || archivePending) ? <Button size="small" type="text" loading={archivePending} onClick={async () => {
                             setArchivePending(true);
                             try { await onRetryArchive(image); } finally { setArchivePending(false); }
                         }}>重试保存</Button> : null}
@@ -118,6 +125,7 @@ export function ResultImageCard({
                     <span>
                         {image.width}x{image.height}
                     </span>
+                    {!recoveryPending && image.storageKey && <span>已保存</span>}
                     {image.bytes ? <span>{formatBytes(image.bytes)}</span> : null}
                     <span>{formatDuration(image.durationMs)}</span>
                 </div>

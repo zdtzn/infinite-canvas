@@ -62,7 +62,7 @@ export function CanvasNodeReferenceBar({ nodeId, references, currentImage, onDis
                         );
                     })}
                 </div>
-            ) : <p className="mb-2 mt-0 text-xs" style={{ color: theme.node.muted }}>选择画布中的图片、文字或分组作为参考</p>}
+            ) : <p className="mb-2 mt-0 hidden text-xs sm:block" style={{ color: theme.node.muted }}>选择画布中的图片、文字或分组作为参考</p>}
             {currentImage ? <p className="mb-1 mt-1 text-[11px]" style={{ color: theme.node.muted }}>当前图片会一同作为参考</p> : null}
         </section>
     );

@@ -53,7 +53,8 @@ import type { InsertAssetPayload } from "@/components/canvas/asset-picker-modal"
 import { CanvasSidePanel } from "@/components/canvas/canvas-side-panel";
 import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
 import { useAgentStore } from "@/stores/use-agent-store";
-import { hasAgentUrlBootstrap } from "@/lib/agent/agent-url-bootstrap";
+import { firstConfigView } from "@/lib/canvas/first-config-view";
+import { hasAgentUrlBootstrap, requestsAgentSetup } from "@/lib/agent/agent-url-bootstrap";
 import { resolveImageModelSettings } from "@/stores/image-model-settings";
 import { resolveImageSlotConcurrency } from "@/stores/model-capabilities";
 import { canvasLocalSaveStatus, subscribeCanvasPersistence, canvasProjectAvailability, canvasProjectPayload, finishCanvasTabEdits, flushCanvasPersistence, loadCanvasTabDraft, normalizeCanvasProject, useCanvasStore, type CanvasProjectSnapshot } from "@/stores/canvas/use-canvas-store";
@@ -911,7 +912,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
     }, [projectId, projectLoaded]);
 
     useEffect(() => {
-        if (!projectLoaded || !["new", "recent", "choose"].includes(searchParams.get("mode") || "")) return;
+        if (!projectLoaded || !requestsAgentSetup(searchParams)) return;
         if (hasAgentUrlBootstrap(window.location.hash)) return;
         const agent = useAgentStore.getState();
         if (!agent.enabled && !agent.fragmentBootstrap) openAgentPanel();
@@ -4217,7 +4218,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
     return (
         <main className="relative flex h-full min-h-0 overflow-hidden" style={{ background: theme.canvas.background, color: theme.node.text }}>
             <CanvasSidePanel nodes={nodes} selectedNodeIds={selectedNodeIds} onFocusNode={focusNode} onPreviewNode={setPreviewNodeId} onInsertAsset={handleAssetInsert} />
-            <section className="relative min-w-0 flex-1 overflow-hidden">
+            <section className="relative min-w-0 flex-1 overflow-hidden" style={{ "--canvas-panel-width": `${Math.max(1, size.width - 32)}px` } as React.CSSProperties}>
                 <CanvasCinematicBackdrop enabled={canvasBackdropEnabled} colorTheme={colorTheme} />
                 <CanvasTopBar
                     title={currentProject?.title || "未命名画布"}
@@ -4306,7 +4307,9 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                                         className="flex min-h-24 flex-col items-center justify-center gap-2 border border-stone-200 bg-white px-3 py-3 text-sm transition hover:border-stone-400 hover:bg-stone-50 dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-white/25 dark:hover:bg-white/[0.08]"
                                         onClick={(event) => {
                                             event.stopPropagation();
-                                            createNode(CanvasNodeType.Config);
+                                            const center = getCanvasCenter();
+                                            createNode(CanvasNodeType.Config, center);
+                                            setViewport(firstConfigView(size, getNodeSpec(CanvasNodeType.Config), center, window.innerWidth < 640));
                                         }}
                                     >
                                         <Sparkles className="size-5" />

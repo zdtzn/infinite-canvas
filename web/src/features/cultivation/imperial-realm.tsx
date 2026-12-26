@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowRight, PenLine } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
+import { ContinueCreation } from "@/components/home/continue-creation";
 import { LightRays } from "@/components/home/light-rays";
 import { LivingWordmark } from "@/components/home/living-wordmark";
 import { SpecularButton } from "@/components/ui/specular-button";
@@ -72,10 +73,7 @@ export default function ImperialRealm({ preview = false }: { preview?: boolean }
                             起笔 · 新建画布
                             <ArrowRight className="size-4" aria-hidden="true" />
                         </SpecularButton>
-                        <Link className="imperial-realm-recent" to="/canvas?mode=recent" onPointerEnter={() => void preloadRoute("/canvas")} onFocus={() => void preloadRoute("/canvas")} onTouchStart={() => void preloadRoute("/canvas")}>
-                            继续最近项目
-                            <ArrowRight className="size-4" aria-hidden="true" />
-                        </Link>
+                        <ContinueCreation className="imperial-realm-recent" />
                     </div>
                 )}
             </div>

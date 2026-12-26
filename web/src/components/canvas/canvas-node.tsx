@@ -522,7 +522,7 @@ export const CanvasNode = React.memo(function CanvasNode({
             ) : null}
 
             {showPanel && !isGroup && !isSelectingReferences && renderPanel ? (
-                <div data-node-panel className="absolute left-1/2 top-full z-[70] w-[min(600px,calc(100vw-32px))] pt-4" style={{ transform: `translateX(-50%) scale(${1 / scale})`, transformOrigin: "top center" }}>
+                <div data-node-panel className="absolute left-1/2 top-full z-[70] w-[min(600px,var(--canvas-panel-width,calc(100vw-32px)))] pt-4" style={{ transform: `translateX(-50%) scale(${1 / scale})`, transformOrigin: "top center" }}>
                     <CanvasNodeReferenceBar
                         nodeId={data.id}
                         references={referenceResources}

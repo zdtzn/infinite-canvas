@@ -87,3 +87,14 @@ export function cultivationGenerationBlockReason(input: { dailyLimit?: number | 
     }
     return null;
 }
+
+export function imageCostPreview(profile: Parameters<typeof imageQuotaText>[0], count: number) {
+    if (profile.unlimited) return { label: `${count} 张 · 生图不限次`, insufficient: false };
+    if (profile.remainingToday === null && profile.dailyLimit !== 0) return { label: `${count} 张 · 额度待同步`, insufficient: false };
+    const free = Math.min(count, profile.remainingToday ?? 0);
+    const paid = count - free;
+    const insufficient = typeof profile.paidImages === "number" && paid > profile.paidImages;
+    const cost = free ? (paid ? `免费 ${free} + ${paid} 灵卷` : `免费余 ${profile.remainingToday} 次`) : `占 ${paid} 灵卷`;
+    const balance = paid ? ` · ${profile.paidImages === undefined ? "余额待同步" : "现有 " + profile.paidImages}` : "";
+    return { label: `${count} 张 · ${cost}${balance}`, insufficient };
+}

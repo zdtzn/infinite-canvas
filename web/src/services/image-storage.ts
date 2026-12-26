@@ -1,4 +1,5 @@
 import localforage from "localforage";
+import { imageRecipeStore } from "./image-recipes";
 
 import { nanoid } from "nanoid";
 import { PUBLIC_MODE } from "@/constant/runtime-config";
@@ -374,6 +375,9 @@ export async function deleteStoredImages(keys: Iterable<string>, expectedUserId 
 export async function cleanupUnusedImages(usedData: unknown) {
     const usedKeys = collectImageStorageKeys(usedData);
     await Promise.all([
+        imageRecipeStore.iterate((value) => {
+            collectImageStorageKeys(value, usedKeys);
+        }),
         imageLogStore.iterate((value) => {
             collectImageStorageKeysFromHistory([value], usedKeys);
         }),

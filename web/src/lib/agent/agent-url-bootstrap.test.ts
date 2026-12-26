@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { hasAgentUrlBootstrap, readAgentUrlBootstrap } from "./agent-url-bootstrap";
+import { hasAgentUrlBootstrap, readAgentUrlBootstrap, requestsAgentSetup } from "./agent-url-bootstrap";
 
 describe("Agent fragment bootstrap", () => {
     test("reads encoded credentials and removes every credential while retaining unrelated hash params", () => {
@@ -23,4 +23,10 @@ describe("Agent fragment bootstrap", () => {
             expect(readAgentUrlBootstrap(hash)).toBeNull();
         }
     });
+});
+
+test("opening an ordinary new or recent canvas preserves the editor, setup is explicit", () => {
+    for (const query of ["", "mode=new", "mode=recent", "mode=transfer"]) expect(requestsAgentSetup(new URLSearchParams(query))).toBe(false);
+    expect(requestsAgentSetup(new URLSearchParams("mode=choose"))).toBe(true);
+    expect(requestsAgentSetup(new URLSearchParams("mode=recent&agent=connect"))).toBe(true);
 });

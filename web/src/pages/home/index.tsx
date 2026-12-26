@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Image } from "antd";
 import { Link, useNavigate } from "react-router-dom";
 
+import { ContinueCreation } from "@/components/home/continue-creation";
 import { DriftWall } from "@/components/home/drift-wall";
 import { LightRays } from "@/components/home/light-rays";
 import { LivingWordmark } from "@/components/home/living-wordmark";
@@ -162,17 +163,7 @@ export default function IndexPage() {
                                     起笔 · 新建画布
                                     <ArrowRight className="size-5 transition-transform duration-300 group-hover:translate-x-0.5" />
                                 </SpecularButton>
-                                <button
-                                    type="button"
-                                    onClick={() => navigate("/canvas?mode=recent")}
-                                    onPointerEnter={() => void preloadRoute("/canvas")}
-                                    onFocus={() => void preloadRoute("/canvas")}
-                                    onPointerDown={() => void preloadRoute("/canvas")}
-                                    onTouchStart={() => void preloadRoute("/canvas")}
-                                    className="shj-btn-ghost"
-                                >
-                                    继续最近项目
-                                </button>
+                                <ContinueCreation className="shj-btn-ghost" />
                             </div>
                         </div>
 

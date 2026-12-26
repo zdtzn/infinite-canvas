@@ -14,7 +14,7 @@ import { readCreativeImageTransfer } from "@/lib/creative-image-transfer";
 import { userFacingErrorMessage } from "@/lib/friendly-error";
 import { PUBLIC_MODE } from "@/constant/runtime-config";
 import { useUserStore } from "@/stores/use-user-store";
-import { hasAgentUrlBootstrap } from "@/lib/agent/agent-url-bootstrap";
+import { hasAgentUrlBootstrap, requestsAgentSetup } from "@/lib/agent/agent-url-bootstrap";
 
 export default function CanvasPage() {
     const [keyword, setKeyword] = useState("");
@@ -42,11 +42,11 @@ export default function CanvasPage() {
     const transferMode = mode === "transfer" && Boolean(imageTransfer);
     const needsList = mode === "recent" || transferMode;
     const listStatus = PUBLIC_MODE ? (accountReady && server?.userId === userId ? server.status : "loading") : "ready";
-    const agentMode = mode === "new" || mode === "recent" || mode === "choose";
+    const agentMode = requestsAgentSetup(searchParams) || hasAgentUrlBootstrap(location.hash);
     const agentQuery = agentMode ? `?${searchParams.toString()}` : "";
     const enterProject = (id: string) => {
         const agentHash = hasAgentUrlBootstrap(location.hash) ? location.hash : "";
-        navigate(`/canvas/${id}${agentQuery}${agentHash}`, { replace: Boolean(agentHash), ...(imageTransfer ? { state: location.state } : {}) });
+        navigate(`/canvas/${id}${agentQuery}${agentHash}`, { replace: Boolean(agentHash) || mode === "new" || needsList, ...(imageTransfer ? { state: location.state } : {}) });
     };
     const createAndEnter = () => enterProject(createProject(`无限画布 ${projects.length + 1}`));
     const importCanvas = async (file?: File) => {
@@ -78,6 +78,11 @@ export default function CanvasPage() {
         if (needsList && listStatus !== "ready") return;
         autoOpenRef.current = true;
         const id = needsList ? recentCanvasId(projects, owner) : undefined;
+        if (mode === "recent" && !id && !agentMode) {
+            navigate("/canvas", { replace: true });
+            message.info("还没有画布，请新建或导入一份作品");
+            return;
+        }
         enterProject(id || createProject(`无限画布 ${projects.length + 1}`));
     }, [accountReady, createProject, hydrated, listStatus, mode, needsList, owner, projects]);
 
