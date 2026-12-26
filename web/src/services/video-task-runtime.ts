@@ -1,3 +1,4 @@
+import { VideoNotSubmittedError } from "./video-submission";
 import { waitForTaskPoll } from "@/services/task-poll";
 import { createStore } from "zustand/vanilla";
 import { createVideoLog, isActiveVideoTask, videoTaskPhase, type GeneratedVideo, type VideoGenerationLog, type VideoSnapshot } from "./video-task-model";
@@ -196,11 +197,13 @@ export function createVideoTaskRuntime(deps: Dependencies) {
             }
         } catch (error) {
             if (!current() || signal.aborted) return;
-            const phase = terminal ? "failed" : creating ? "unknown" : log.task ? "paused" : "failed";
+            const uncertain = creating && !(error instanceof VideoNotSubmittedError);
+            const phase = terminal ? "failed" : uncertain ? "unknown" : log.task ? "paused" : "failed";
             log = update(log.id, {
                 phase,
+                notSubmitted: creating && error instanceof VideoNotSubmittedError,
                 status: terminal || phase === "failed" ? "失败" : "生成中",
-                error: `${errorText(error, "视频任务处理失败")}${creating ? "。创建结果未确认，上游可能已受理；重新生成可能重复计费。" : log.task && !terminal ? "。查询已停止，可继续查询原任务，不会重新生成。" : ""}`,
+                error: `${errorText(error, "视频任务处理失败")}${uncertain ? "。创建结果未确认，上游可能已受理；重新生成可能重复计费。" : log.task && !terminal ? "。查询已停止，可继续查询原任务，不会重新生成。" : ""}`,
                 durationMs: Date.now() - log.createdAt,
             })!;
             saveQuietly(log);

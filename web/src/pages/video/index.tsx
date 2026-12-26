@@ -21,7 +21,7 @@ import { uploadMediaFile } from "@/services/file-storage";
 import { uploadImage } from "@/services/image-storage";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { useWorkbenchAgentStore } from "@/stores/use-workbench-agent-store";
-import { modelOptionLabel, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import { modelOptionLabel, modelPreflight, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
@@ -37,7 +37,7 @@ const PromptSelectDialog = lazyRoute(() => import("@/components/prompts/prompt-s
 const AssetPickerModal = lazyRoute(() => import("@/components/canvas/asset-picker-modal").then(({ AssetPickerModal: Component }) => ({ default: Component })));
 
 export default function VideoPage() {
-    const { message } = App.useApp();
+    const { message, modal } = App.useApp();
     const { data: cultivationProfile } = useCultivationProfile();
     const authenticatedUserId = useUserStore((state) => state.user?.id || "");
     const historyUserId = PUBLIC_MODE ? authenticatedUserId : "local";
@@ -79,10 +79,12 @@ export default function VideoPage() {
     const processedCommandRef = useRef(0);
     const agentTaskIdRef = useRef<string | undefined>(undefined);
 
-    const model = effectiveConfig.videoModel || effectiveConfig.model;
+    const model = effectiveConfig.videoModel;
+    const canManageChannels = useUserStore((state) => !PUBLIC_MODE || Boolean(state.user?.admin));
+    const modelIssue = modelPreflight(effectiveConfig, model, "video");
     const requiredCapabilities = requiredCultivationCapabilities({ model, quality: effectiveConfig.quality, referenceCount: references.length, hasMask: false });
     const proxyQuota = cultivationProfile?.proxyQuota || cultivationProfile;
-    const generationBlockReason = cultivationProfile && proxyQuota
+    const generationBlockReason = modelIssue || (cultivationProfile && proxyQuota
         ? cultivationGenerationBlockReason({
               remainingToday: proxyQuota.remainingToday,
               unlimited: proxyQuota.unlimited,
@@ -91,7 +93,7 @@ export default function VideoPage() {
               requestedCount: 1,
               requiredCapabilities,
           })
-        : null;
+        : null);
     const canGenerate = Boolean(prompt.trim()) && !generationBlockReason && !logsLoading && taskOwnerId === historyUserId;
     const selectedPreviewLog = previewLog ? logs.find((log) => log.id === previewLog.id) || null : null;
     const displayLogs = selectedPreviewLog ? [selectedPreviewLog] : logs.slice(0, 20);
@@ -221,6 +223,10 @@ export default function VideoPage() {
             message.error("请输入视频提示词");
             return null;
         }
+        if (modelIssue) {
+            message.warning(modelIssue);
+            return null;
+        }
         if (!isAiConfigReady(effectiveConfig, model)) {
             message.warning("请先完成配置");
             openConfigDialog(true);
@@ -234,8 +240,22 @@ export default function VideoPage() {
         return { text, config: buildVideoConfig(effectiveConfig, model), references: [...references], videoReferences: [...videoReferences], audioReferences: [...audioReferences] };
     };
 
-    const retryResult = (log: GenerationLog) => {
+    const retryResult = (log: GenerationLog, confirmed = false) => {
+        if (!confirmed && videoTaskPhase(log) === "unknown") {
+            modal.confirm({
+                title: "原任务的创建结果仍未确认",
+                content: "原任务可能已经受理，请先核对渠道记录。继续会发起新任务，可能重复计费。",
+                okText: "已核对，另建任务", cancelText: "返回", focusable: { autoFocusButton: "cancel" },
+                onOk: () => retryResult(log, true),
+            });
+            return;
+        }
         try {
+            const issue = modelPreflight(effectiveConfig, log.config.videoModel || log.model, "video");
+            if (issue) {
+                message.warning(issue);
+                return;
+            }
             videoTasks.retry(log.id);
             setResultView("results");
             message.info("已按原任务的提示词、参数和参考素材加入队列");
@@ -343,8 +363,13 @@ export default function VideoPage() {
             </Button>
             <p className="mt-2 text-center text-xs text-stone-400">最多同时跟踪 2 个任务 · 待处理上限 {VIDEO_TASK_QUEUE_LIMIT} 个 · 离开本页仍会继续查询</p>
             {generationBlockReason ? (
-                <div className="mt-2 text-center text-xs text-amber-600 dark:text-amber-400">{generationBlockReason}</div>
-            ) : proxyQuota ? (
+                <div role="status" className="mt-2 text-center text-xs leading-5 text-amber-700 dark:text-amber-400">{generationBlockReason}
+                    {modelIssue && (canManageChannels
+                        ? <button type="button" className="ml-2 underline" onClick={() => openConfigDialog(false, "channels")}>配置视频渠道</button>
+                        : "。可联系管理员，当前输入仍保留。")}
+                </div>
+            ) : null}
+            {proxyQuota ? (
                 <div className="mt-2 text-center text-xs text-stone-400">其他服务额度 · {quotaText(proxyQuota.remainingToday, proxyQuota.unlimited)}</div>
             ) : null}
         </>
@@ -540,7 +565,7 @@ export default function VideoPage() {
 
                                 <div className="flex items-center justify-between rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-sm dark:border-stone-800 dark:bg-stone-900 sm:hidden">
                                     <span className="truncate text-stone-500 dark:text-stone-400">
-                                        {modelOptionLabel(effectiveConfig, model)} · {normalizeResolution(effectiveConfig.vquality)}p · {videoSizeLabel(effectiveConfig.size)} · {normalizeVideoSeconds(effectiveConfig.videoSeconds)}s
+                                        {model ? modelOptionLabel(effectiveConfig, model) : "未配置视频模型"} · {normalizeResolution(effectiveConfig.vquality)}p · {videoSizeLabel(effectiveConfig.size)} · {normalizeVideoSeconds(effectiveConfig.videoSeconds)}s
                                     </span>
                                     <Button size="small" type="text" icon={<SlidersHorizontal className="size-4" />} onClick={() => setSettingsOpen(true)}>
                                         调整
@@ -645,7 +670,7 @@ export default function VideoPage() {
                                         {log.video ? (
                                             <ResultVideoCard video={log.video} onDownload={() => void downloadVideo(log)} onSaveAsset={() => saveResultToAssets(log)} />
                                         ) : ["failed", "unknown"].includes(videoTaskPhase(log)) ? (
-                                            <FailedVideoCard error={log.error || "生成失败"} uncertain={videoTaskPhase(log) === "unknown"} onRetry={() => retryResult(log)} />
+                                            <FailedVideoCard error={log.error || "生成失败"} uncertain={videoTaskPhase(log) === "unknown"} notSubmitted={log.notSubmitted} onRetry={() => log.notSubmitted ? setSettingsOpen(true) : retryResult(log)} />
                                         ) : (
                                             <PendingVideoCard log={log} onResume={() => resumeTask(log)} onStop={() => videoTasks.stop(log.id)} />
                                         )}
@@ -741,7 +766,7 @@ function GenerationSettings({ config, model, updateConfig, openConfigDialog }: {
         <>
             <label className="col-span-2 block min-w-0 sm:col-span-1">
                 <span className="mb-1.5 block text-sm font-semibold sm:mb-2 sm:text-base">模型</span>
-                <ModelPicker config={config} value={model} onChange={(value) => updateConfig("videoModel", value)} capability="video" fullWidth onMissingConfig={() => openConfigDialog(false)} />
+                <ModelPicker config={config} value={model} onChange={(value) => updateConfig("videoModel", value)} capability="video" placeholder="请选择视频模型" fullWidth onMissingConfig={() => openConfigDialog(false)} />
             </label>
             <div className="col-span-2">
                 <VideoSettingsPanel config={config} selectedModel={model} onConfigChange={(key, value) => updateConfig(key, value)} theme={theme} showTitle={false} className="space-y-4" />
@@ -793,16 +818,16 @@ export function PendingVideoCard({ log, onResume, onStop }: { log: GenerationLog
     );
 }
 
-export function FailedVideoCard({ error, uncertain, onRetry }: { error: string; uncertain?: boolean; onRetry: () => void }) {
+export function FailedVideoCard({ error, uncertain, notSubmitted, onRetry }: { error: string; uncertain?: boolean; notSubmitted?: boolean; onRetry: () => void }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
-    const description = uncertain ? "暂时没能确认结果，请先确认原任务的结果。重新生成可能再次计费。" : generationFailureFeedback(error).description;
+    const description = notSubmitted ? "请求未发往上游，请核对视频模型或联系管理员。当前输入仍保留。" : uncertain ? "暂时没能确认结果，请先确认原任务的结果。重新生成可能再次计费。" : generationFailureFeedback(error).description;
     return (
         <div className="flex min-h-60 flex-col overflow-hidden rounded-lg border" style={{ background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text }}>
             <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-8 text-center">
                 <VideoIcon className="size-7" style={{ color: theme.node.faint }} aria-hidden="true" />
-                <div className="max-w-sm" role="status"><h3 className="text-base font-medium">{uncertain ? "还没能确认生成结果" : "这个视频没能生成"}</h3><p className="mt-2 text-sm leading-6" style={{ color: theme.node.muted }}>{description}</p></div>
+                <div className="max-w-sm" role="status"><h3 className="text-base font-medium">{notSubmitted ? "视频任务未受理" : uncertain ? "还没能确认生成结果" : "这个视频没能生成"}</h3><p className="mt-2 text-sm leading-6" style={{ color: theme.node.muted }}>{description}</p></div>
                 <Button className="!min-h-11 !min-w-32" onClick={onRetry}>
-                    {uncertain ? "重新生成" : "再试一次"}
+                    {notSubmitted ? "核对视频模型" : uncertain ? "重新生成" : "再试一次"}
                 </Button>
                 {error ? <details className="w-full max-w-sm text-left text-xs" style={{ color: theme.node.muted }}><summary className="min-h-11 cursor-pointer select-none py-3 text-center">查看详情</summary><p className="max-h-32 overflow-y-auto break-words whitespace-pre-wrap leading-5 select-text">{friendlyErrorMessage(error)}</p></details> : null}
             </div>

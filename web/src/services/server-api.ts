@@ -485,6 +485,7 @@ export async function submitImageJob(
         size?: string;
         background?: string;
         references: ServerImageReferenceInput[];
+        clientReport?: import("../../../shared/image-diagnostics").ImageClientReport;
         mask?: ServerImageReferenceInput;
         preserveOutsideMask?: true;
         source?: ServerJob["source"];
@@ -689,7 +690,11 @@ export async function updateAdminCultivationUser(userId: string, input: Record<s
     return serverRequest<{ profile: CultivationProfile }>(`/api/admin/cultivation/users/${encodeURIComponent(userId)}`, { method: "PATCH", body: input });
 }
 
-export async function updateAdminImageBalance(userId: string, input: { imageBalance: number; expectedImageBalance: number; adjustmentId: string; reason?: string }) {
+export function diagnoseGeneration(jobId: string, expectedUserId: string) {
+    return serverRequest<import("../../../shared/image-diagnostics").GenerationDiagnosis>("/api/admin/cultivation/usage/diagnose", { method: "POST", body: { jobId }, expectedUserId });
+}
+
+export async function updateAdminImageBalance(userId: string, input: { imageBalance: number; expectedImageBalance: number; adjustmentId: string; reason?: string; sourceJobId?: string }) {
     return serverRequest<{ profile: CultivationProfile }>(`/api/admin/cultivation/users/${encodeURIComponent(userId)}/image-balance`, { method: "PUT", body: input });
 }
 

@@ -1,11 +1,13 @@
 import { App, Badge, Button, Drawer, Empty, Image, Progress, Tag, Tooltip } from "antd";
-import { Ban, CheckCircle2, CircleAlert, ListTodo, RotateCcw, X } from "lucide-react";
+import { Ban, CheckCircle2, CircleAlert, Copy, ListTodo, RotateCcw, X } from "lucide-react";
 import { nanoid } from "nanoid";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { recentImageResults } from "./task-results";
 import { useNavigate } from "react-router-dom";
 
+import { useCopyText } from "@/hooks/use-copy-text";
+import { supportNumber } from "../../../../shared/image-diagnostics";
 import { PUBLIC_MODE } from "@/constant/runtime-config";
 import { friendlyErrorMessage, isImageSubmissionUnconfirmed, userFacingErrorMessage } from "@/lib/friendly-error";
 import { generationFailureFeedback } from "@/features/cultivation/generation-messages";
@@ -201,6 +203,7 @@ function TaskCenterSession({ userId }: { userId: string }) {
 }
 
 function TaskItem({ job, loading, expanded, onOpen, onAction, onDismiss }: { job: ServerJob; loading: boolean; expanded: boolean; onOpen: () => void; onAction: (action: "cancel" | "retry") => void; onDismiss: () => void }) {
+    const copyText = useCopyText();
     const active = isActiveJob(job);
     const progress = taskProgressProps(job.status);
     const duration = (job.finishedAt || Date.now()) - (job.startedAt || job.createdAt);
@@ -234,6 +237,9 @@ function TaskItem({ job, loading, expanded, onOpen, onAction, onDismiss }: { job
             <div className="mt-2 flex items-center justify-between gap-3">
                 <span className="truncate text-xs text-stone-400">{job.size || job.quality || "默认设置"}</span>
                 <div className="flex shrink-0 items-center gap-1">
+                    <Tooltip title={`复制支持编号 · ${supportNumber(job.id)}`}>
+                        <Button size="small" type="text" aria-label="复制支持编号" onClick={() => copyText(supportNumber(job.id), "已复制支持编号")} icon={<Copy className="size-3.5" />} />
+                    </Tooltip>
                     {job.status === "succeeded" ? <Button size="small" type="text" aria-expanded={expanded} onClick={onOpen}>{expanded ? "收起结果" : "查看结果"}</Button> : null}
                     {active ? (
                         <Tooltip title="取消生成">
@@ -295,7 +301,7 @@ function jobWorkspaceLabel(job: ServerJob) {
 function jobStatusLabel(job: ServerJob) {
     if (job.status === "queued") return "排队中";
     if (job.status === "running") return job.phase === "waiting_upstream" ? "生成中" : "提交中";
-    if (job.status === "succeeded") return "已完成";
+    if (job.status === "succeeded") return job.result?.recoveryPending ? "成图，保存中" : job.result?.failCount ? "部分完成" : "已完成";
     if (isImageSubmissionUnconfirmed(job.error)) return "待确认";
     if (job.status === "failed") return "待重试";
     return "已取消";
@@ -307,7 +313,7 @@ export function VideoTaskItem({ job, onOpen, onStop, onResume, onDismiss }: { jo
     const phase = videoTaskPhase(job);
     const active = isActiveVideoTask(job);
     const resumable = phase === "paused" || phase === "canceled";
-    const description = phase === "unknown"
+    const description = job.notSubmitted ? "请求未发往上游，请核对视频模型或联系管理员。" : phase === "unknown"
         ? "暂时没能确认生成结果，重新生成可能再次计费，请先确认原任务结果。"
         : (phase === "paused" && job.task) || (job.trackingStopped && phase === "submitting")
             ? "视频仍可能继续生成并计费，请稍后查看原任务进度。"

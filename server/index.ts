@@ -98,10 +98,14 @@ import { openAppDatabase, persistReference } from "./db/database";
 import { createChatService, ChatError, type ChatAttachment, type ChatMessage } from "./modules/chat/service";
 import { AnnouncementError, createAnnouncementService, type AnnouncementInput } from "./modules/announcements/service";
 import { createColorAlchemyService, ColorAlchemyError } from "./modules/color-alchemy/service";
+import { auditSummary } from "./modules/cultivation/audit-summary";
 import { createCultivationService, CultivationError, type CultivationCapabilityUpdate, type CultivationImageBalanceUpdate, type CultivationRealmUpdate, type CultivationStageUpdate, type CultivationUserUpdate } from "./modules/cultivation/service";
 import { createDouQiLifeService, DouQiLifeError } from "./modules/dou-qi-life/service";
 import { buildDouQiLifeTurnPrompt, DOU_QI_LIFE_SYSTEM_PROMPT } from "./modules/dou-qi-life/prompt";
 import { streamDouQiLifeTurn } from "./modules/dou-qi-life/stream";
+import { newDispatch, recordForm, recordParts, recordReferences } from "./lib/image-dispatch";
+import { generationOutcome } from "./modules/cultivation/generation-diagnosis";
+import type { ImageAttempt, ImageClientReport } from "../shared/image-diagnostics";
 import type { ChannelModelRecord, ChannelRecord, GenerationHistoryKind, ImageJobImage, ImageJobInput, ImageJobOutput, StoredAsset, StoredImageJob, StoredImageReference, UserRecord } from "./types";
 
 const PORT = positiveInt(process.env.PORT, 3000);
@@ -347,7 +351,17 @@ const imageQueue = new JobQueue<ImageJobInput, ImageJobOutput>({
             performanceMetrics.recordImage("image_job_outcome", job.status as ImagePerformanceOutcome, 0);
         state.jobs[job.id] = job;
         appDatabase.saveJob(job);
-        if (["succeeded", "failed", "canceled"].includes(job.status)) pruneTerminalJobs();
+        if (["succeeded", "failed", "canceled"].includes(job.status)) {
+            // A diagnostic write must never change the outcome of a paid job.
+            if (job.input.dispatch || job.input.retryOf) {
+                try {
+                    cultivation?.recordGenerationOutcome(job.id, generationOutcome(job, Boolean(hasUnconfirmedImageSubmission(job))));
+                } catch {
+                    console.warn(JSON.stringify({ event: "job_diagnosis_not_saved", jobId: job.id }));
+                }
+            }
+            pruneTerminalJobs();
+        }
         if (job.status === "succeeded" && job.result?.recoveryPending) scheduleJobImageRecovery(job.id);
     },
     onInitializationFailure: (job) => {
@@ -528,6 +542,7 @@ async function route(request: Request, requestId: string) {
         if (capabilityMatch && request.method === "PATCH") return adminUpdateCapability(request, session, capabilityMatch[1]);
         if (url.pathname === "/api/admin/cultivation/rewards" && request.method === "PATCH") return adminUpdateRewards(request, session);
         if (url.pathname === "/api/admin/cultivation/ledger" && request.method === "GET") return adminCultivationLedger(url, session);
+        if (url.pathname === "/api/admin/cultivation/usage/diagnose" && request.method === "POST") return adminDiagnoseGeneration(request, session);
         if (url.pathname === "/api/admin/cultivation/usage" && request.method === "GET") return adminCultivationUsage(url, session);
         if (url.pathname === "/api/admin/cultivation/audit-logs" && request.method === "GET") return adminCultivationAuditLogs(url, session);
         if (url.pathname === "/api/admin/cultivation/login-logs" && request.method === "GET") return adminCultivationLoginLogs(url, session);
@@ -635,11 +650,11 @@ async function route(request: Request, requestId: string) {
         const assetMatch = url.pathname.match(/^\/api\/assets\/([^/]+)$/);
         if (assetMatch && ["GET", "HEAD"].includes(request.method)) return serveAsset(request, session, decodeRouteSegment(assetMatch[1], "素材 ID"));
         if (assetMatch && request.method === "DELETE") return deleteAsset(session, decodeRouteSegment(assetMatch[1], "素材 ID"));
-        if (url.pathname === "/api/jobs/images" && request.method === "POST") return heavyRequestSemaphore.run(request.signal, () => createImageJob(request, session));
+        if (url.pathname === "/api/jobs/images" && request.method === "POST") return heavyRequestSemaphore.run(request.signal, () => createImageJob(request, session, requestId));
         if (url.pathname === "/api/jobs" && request.method === "GET") return listJobs(session);
         if (url.pathname === "/api/jobs/canvas-receipt" && request.method === "GET") return canvasJobReceipt(url, session);
         const retryMatch = url.pathname.match(/^\/api\/jobs\/([^/]+)\/retry$/);
-        if (retryMatch && request.method === "POST") return retryJob(request, session, retryMatch[1]);
+        if (retryMatch && request.method === "POST") return retryJob(request, session, retryMatch[1], requestId);
         const recoverMatch = url.pathname.match(/^\/api\/jobs\/([^/]+)\/recover$/);
         if (recoverMatch && request.method === "POST") return recoverJobResult(session, recoverMatch[1]);
         const archiveImageMatch = url.pathname.match(/^\/api\/jobs\/([^/]+)\/archive$/);
@@ -1196,6 +1211,15 @@ function adminCultivationLedger(url: URL, session: SessionPayload) {
     return json(requireCultivation().listLedger(url.searchParams.get("userId"), page, pageSize));
 }
 
+async function adminDiagnoseGeneration(request: Request, session: SessionPayload) {
+    requireAdmin(session);
+    const body = await readJson<{ jobId: string }>(request, 1024);
+    const row = requireCultivation().diagnoseGeneration(session.userId, body?.jobId);
+    const current = state.jobs[row.jobId];
+    if (current?.input.userId === row.userId) row.outcome = generationOutcome(current, Boolean(hasUnconfirmedImageSubmission(current)));
+    return json(row, 200, { "Cache-Control": "private, no-store" });
+}
+
 function adminCultivationUsage(url: URL, session: SessionPayload) {
     requireAdmin(session);
     const { page, pageSize } = readPagination(url);
@@ -1205,7 +1229,8 @@ function adminCultivationUsage(url: URL, session: SessionPayload) {
 function adminCultivationAuditLogs(url: URL, session: SessionPayload) {
     requireAdmin(session);
     const { page, pageSize } = readPagination(url);
-    return json(requireCultivation().listAuditLogs(page, pageSize, url.searchParams.get("userId")));
+    const logs = requireCultivation().listAuditLogs(page, pageSize, url.searchParams.get("userId"));
+    return json({ ...logs, items: logs.items.map(auditSummary) });
 }
 
 function adminCultivationLoginLogs(url: URL, session: SessionPayload) {
@@ -3183,7 +3208,8 @@ function assetUrl(key: string, version?: number) {
     return `/api/assets/${encodeURIComponent(key)}${version ? `?v=${version}` : ""}`;
 }
 
-type ImageJobRequestBody = Omit<Partial<ImageJobInput>, "references" | "mask"> & {
+type ImageJobRequestBody = Omit<Partial<ImageJobInput>, "references" | "mask" | "dispatch"> & {
+    clientReport?: ImageClientReport;
     references?: unknown;
     mask?: unknown;
 };
@@ -3192,7 +3218,7 @@ type PreparedImageJobReference =
     | { kind: "data"; dataUrl: string; bytes: number }
     | { kind: "asset"; sourcePath: string; mimeType: string; bytes: number };
 
-async function createImageJob(request: Request, session: SessionPayload) {
+async function createImageJob(request: Request, session: SessionPayload, requestId: string) {
     const idempotencyKey = requiredIdempotencyKey(request);
     const jobId = imageSubmissionJobId(session.userId, idempotencyKey);
     const existingBeforeRead = state.jobs[jobId];
@@ -3281,6 +3307,7 @@ async function createImageJob(request: Request, session: SessionPayload) {
             mask: mask ? persistPreparedImageJobReference(session.userId, jobId, 10_000, mask) : undefined,
             preserveOutsideMask,
             source: normalizeJobSource(body.source),
+            dispatch: newDispatch(requestId, references.length, body.clientReport),
         };
         const job = imageQueue.add(input, jobId);
         return json({ job: publicJob(job) }, 202);
@@ -3352,7 +3379,7 @@ function getJob(session: SessionPayload, id: string) {
     return json({ job: publicJob(job) });
 }
 
-async function retryJob(request: Request, session: SessionPayload, id: string) {
+async function retryJob(request: Request, session: SessionPayload, id: string, requestId: string) {
     const source = ownedJob(session.userId, id);
     if (source.status === "queued" || source.status === "running") throw new HttpError(409, "任务仍在运行");
     const idempotencyKey = requiredIdempotencyKey(request);
@@ -3394,6 +3421,7 @@ async function retryJob(request: Request, session: SessionPayload, id: string) {
         });
     try {
         const input = copyImageJobInputForRetry(source.input, jobId, id, recoveryOnly);
+        if (!input.upstream) input.dispatch = newDispatch(requestId, input.references.length);
         const job = imageQueue.add(input, jobId);
         return json({ job: publicJob(job) }, 202);
     } catch (error) {
@@ -3532,7 +3560,7 @@ function copyImageJobInputForRetry(input: ImageJobInput, jobId: string, retryOf:
     for (const [index, reference] of input.references.entries()) references.push(copyStoredImageReferenceForRetry(input.userId, jobId, index, reference));
     const mask = input.mask ? copyStoredImageReferenceForRetry(input.userId, jobId, 10_000, input.mask) : undefined;
     const upstream = reusableImageTask(input);
-    return { ...input, references, mask, retryOf: input.retryOf || retryOf, recoveryOnly: recoveryOnly || undefined, submissionUnconfirmed: undefined, upstream: upstream && { ...upstream } };
+    return { ...input, references, mask, dispatch: undefined, retryOf: input.retryOf || retryOf, recoveryOnly: recoveryOnly || undefined, submissionUnconfirmed: undefined, upstream: upstream && { ...upstream } };
 }
 
 function copyStoredImageReferenceForRetry(userId: string, jobId: string, index: number, reference: string | StoredImageReference) {
@@ -3747,7 +3775,11 @@ async function runImageJob(input: ImageJobInput, signal: AbortSignal, job: Queue
 
 async function materializeImageInput(input: ImageJobInput): Promise<RuntimeImageJobInput> {
     const references: string[] = [];
-    for (const reference of input.references) references.push(await materializeStoredImage(reference));
+    if (input.dispatch) input.dispatch.loaded = 0;
+    for (const reference of input.references) {
+        references.push(await materializeStoredImage(reference));
+        if (input.dispatch) input.dispatch.loaded = references.length;
+    }
     return {
         ...input,
         references,
@@ -3777,8 +3809,10 @@ async function recordImageSubmission(
     signal: AbortSignal,
     submit: () => Promise<NonNullable<ImageJobInput["upstream"]>>,
     rejected: (error: unknown) => boolean,
+    prepare: () => ImageAttempt | undefined,
 ) {
     signal.throwIfAborted();
+    const attempt = prepare();
     job.input.submissionUnconfirmed = true;
     try {
         await imageQueue.touch(job.id);
@@ -3789,9 +3823,12 @@ async function recordImageSubmission(
     try {
         signal.throwIfAborted();
         job.input.upstream = await submit();
+        if (attempt) attempt.status = "accepted";
     } catch (error) {
-        if (rejected(error)) delete job.input.submissionUnconfirmed;
-        else if (!signal.aborted) throw new Error(IMAGE_SUBMISSION_UNCONFIRMED, { cause: error });
+        if (rejected(error)) {
+            if (attempt) attempt.status = "rejected";
+            delete job.input.submissionUnconfirmed;
+        } else if (!signal.aborted) throw new Error(IMAGE_SUBMISSION_UNCONFIRMED, { cause: error });
         throw error;
     }
     delete job.input.submissionUnconfirmed;
@@ -3824,7 +3861,8 @@ async function generateSadaiAsyncImages(channel: ChannelRecord, apiKey: string, 
                     requestTimeoutMs: runtimeInput.references.length ? REQUEST_TIMEOUT_MS : undefined,
                 }),
                 status: "pending",
-            }), (error) => error instanceof SadaiTaskHttpError && isImageSubmissionRejection(error.status));
+            }), (error) => error instanceof SadaiTaskHttpError && isImageSubmissionRejection(error.status),
+                () => input.dispatch && recordReferences(input.dispatch, "images", runtimeInput.references, body.images || []));
         } catch (error) {
             // Only an explicit submission endpoint 404 can safely fall back. Polling must never generate again.
             if (!(error instanceof SadaiTaskHttpError) || error.stage !== "submit" || error.status !== 404) throw error;
@@ -3883,22 +3921,27 @@ async function generateOpenAiImages(channel: ChannelRecord, apiKey: string, inpu
         const outputs = await Promise.all(
             Array.from({ length: input.count }, async (_, index) => {
                 return geminiImageSemaphore.run(signal, async () => {
+                    const body = buildDragonChatImageRequest({ model: input.model, prompt: input.prompt, size: input.size, references: input.references });
+                    const attempt = input.dispatch && recordParts(input.dispatch, "image_url", body.messages[0].content);
                     const response = await upstreamFetch(
                         buildUpstreamUrl(imageBaseUrl, "openai", "/chat/completions"),
                         {
                             method: "POST",
                             headers: { ...headers, "Content-Type": "application/json", "Idempotency-Key": upstreamIdempotencyKey(upstreamRequestId, index) },
-                            body: JSON.stringify(buildDragonChatImageRequest({ model: input.model, prompt: input.prompt, size: input.size, references: input.references })),
+                            body: JSON.stringify(body),
                             signal,
                         },
                         retryPaidRequest,
                     );
-                    return dragonChatImageUrls(
+                    if (attempt && isImageSubmissionRejection(response.status)) attempt.status = "rejected";
+                    const urls = dragonChatImageUrls(
                         await parseUpstreamJson(response, {
                             maxBytes: MAX_UPSTREAM_INLINE_IMAGE_JSON_BYTES,
                             tooLargeMessage: "上游图片响应过大，请降低单次生成数量后重试",
                         }),
                     );
+                    if (attempt && urls.length) attempt.status = "accepted";
+                    return urls;
                 });
             }),
         );
@@ -3912,39 +3955,35 @@ async function generateOpenAiImages(channel: ChannelRecord, apiKey: string, inpu
     let outcome = "failed";
     try {
         let response: Response;
+        let attempt: ImageAttempt | undefined;
         if (isSadaiImage2Channel(channel.baseUrl, input.model) && !input.mask) {
+            const body = {
+                model: input.model, prompt,
+                ...buildSadaiImageRequestOptions({
+                    count: input.count, size: input.size, outputResolution: input.quality,
+                    generationQuality: input.imageQuality, references: input.references,
+                }),
+            };
+            if (input.dispatch) attempt = recordReferences(input.dispatch, "images", input.references, body.images || []);
             response = await upstreamFetch(
                 buildUpstreamUrl(imageBaseUrl, "openai", input.references.length ? "/images/edits" : "/images/generations"),
                 {
                     method: "POST",
                     headers: { ...headers, "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        model: input.model,
-                        prompt,
-                        ...buildSadaiImageRequestOptions({
-                            count: input.count,
-                            size: input.size,
-                            outputResolution: input.quality,
-                            generationQuality: input.imageQuality,
-                            references: input.references,
-                        }),
-                    }),
+                    body: JSON.stringify(body),
                     signal,
                 },
                 retryPaidRequest,
             );
         } else if (usesJsonReferenceGeneration(channel.baseUrl, input.model, input.references.length, Boolean(input.mask))) {
+            const body = { model: input.model, prompt, image: input.references, ...requestOptions };
+            if (input.dispatch) attempt = recordReferences(input.dispatch, "image", input.references, body.image);
             response = await upstreamFetch(
                 buildUpstreamUrl(imageBaseUrl, "openai", "/images/generations"),
                 {
                     method: "POST",
                     headers: { ...headers, "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        model: input.model,
-                        prompt,
-                        image: input.references,
-                        ...requestOptions,
-                    }),
+                    body: JSON.stringify(body),
                     signal,
                 },
                 retryPaidRequest,
@@ -3962,11 +4001,13 @@ async function generateOpenAiImages(channel: ChannelRecord, apiKey: string, inpu
                 const mask = dataUrlBlob(input.mask);
                 form.set("mask", mask, `mask${imageExtension(mask.type)}`);
             }
+            if (input.dispatch) attempt = recordForm(input.dispatch, form);
             const init: UpstreamFetchInit = { method: "POST", headers, body: form, signal };
             // A masked SADAI edit can take longer than Bun's idle timeout. upstreamFetch applies the configured deadline.
             if (input.mask && input.preserveOutsideMask && isSadaiImage26Channel(channel.baseUrl, input.model)) init.timeout = false;
             response = await upstreamFetch(buildUpstreamUrl(imageBaseUrl, "openai", "/images/edits"), init, retryPaidRequest);
         } else {
+            if (input.dispatch) attempt = recordReferences(input.dispatch, "image", input.references, []);
             response = await upstreamFetch(
                 buildUpstreamUrl(imageBaseUrl, "openai", "/images/generations"),
                 {
@@ -3984,6 +4025,7 @@ async function generateOpenAiImages(channel: ChannelRecord, apiKey: string, inpu
         }
         headersReceivedAt = Date.now();
         responseStatus = response.status;
+        if (attempt && isImageSubmissionRejection(responseStatus)) attempt.status = "rejected";
         const mime = (response.headers.get("content-type") || "").split(";", 1)[0].trim().toLowerCase();
         responseType = !mime ? "unknown" : mime === "application/json" || mime.endsWith("+json") ? "json" : mime === "text/event-stream" ? "event-stream" : ["text/html", "application/xhtml+xml"].includes(mime) ? "html" : "other";
         stage = "reading_body";
@@ -3995,6 +4037,7 @@ async function generateOpenAiImages(channel: ChannelRecord, apiKey: string, inpu
         const data = imageResponseItems(payload);
         const mimeType = imageOutputFormatMimeType(input.imageOutputFormat);
         const images = data.map((item) => imageResponseItemValue(item, mimeType)).filter(Boolean);
+        if (attempt && images.length) attempt.status = "accepted";
         stage = "completed";
         outcome = "succeeded";
         return images;
@@ -4056,7 +4099,9 @@ async function generateUuAsyncImages(channel: ChannelRecord, apiKey: string, inp
                     const task = readUuAsyncTask(await parseUpstreamJson(response));
                     if (!task.taskId) throw new Error(task.message || "UU 异步任务创建成功，但没有返回任务 ID");
                     return { provider: "uu-image", taskId: task.taskId, expiresAt: task.expiresAt, status: task.status };
-                }, (error) => responseStatus !== undefined && (isImageSubmissionRejection(responseStatus) || (responseStatus >= 200 && responseStatus < 300 && isUuAsyncTasksDisabledError(error))));
+                }, (error) => responseStatus !== undefined && (isImageSubmissionRejection(responseStatus) || (responseStatus >= 200 && responseStatus < 300 && isUuAsyncTasksDisabledError(error))),
+                    () => input.dispatch && (submission.body instanceof FormData ? recordForm(input.dispatch, submission.body)
+                        : recordReferences(input.dispatch, "images", runtimeInput.references, [])));
                 return undefined;
             },
             () => generateOpenAiImages(channel, apiKey, runtimeInput, signal, `${upstreamRequestId}:uu-sync-fallback`),
@@ -4155,6 +4200,7 @@ async function generateGeminiImages(channel: ChannelRecord, apiKey: string, inpu
                 const image: Record<string, string> = {};
                 if (input.size) image.aspectRatio = normalizeAspectRatio(input.size);
                 if (input.quality && input.quality !== "auto") image.imageSize = ({ low: "1K", medium: "2K", high: "4K" } as Record<string, string>)[input.quality] || input.quality;
+                const attempt = input.dispatch && recordParts(input.dispatch, "inlineData", parts);
                 const response = await upstreamFetch(
                     buildUpstreamUrl(channel.baseUrl, "gemini", `/models/${encodeURIComponent(input.model.replace(/^models\//, ""))}:generateContent`),
                     {
@@ -4172,12 +4218,13 @@ async function generateGeminiImages(channel: ChannelRecord, apiKey: string, inpu
                     },
                     true,
                 );
+                if (attempt && isImageSubmissionRejection(response.status)) attempt.status = "rejected";
                 const payload = await parseUpstreamJson(response, {
                     maxBytes: MAX_UPSTREAM_INLINE_IMAGE_JSON_BYTES,
                     tooLargeMessage: "上游内嵌图片响应过大，请将单次生成张数调低后重试",
                 });
                 const candidates: Array<{ content?: { parts?: Array<Record<string, any>> } }> = Array.isArray(payload.candidates) ? payload.candidates : [];
-                return candidates
+                const images = candidates
                     .flatMap((candidate) => candidate.content?.parts || [])
                     .map((part) => {
                         const inline = part?.inlineData || part?.inline_data;
@@ -4185,6 +4232,8 @@ async function generateGeminiImages(channel: ChannelRecord, apiKey: string, inpu
                         return part?.fileData?.fileUri || "";
                     })
                     .filter(Boolean);
+                if (attempt && images.length) attempt.status = "accepted";
+                return images;
             });
         }),
     );
@@ -4521,8 +4570,8 @@ function proxyPromptCharacterCount(value: unknown, key = ""): number {
 
 function assertPlatformModelAllowed(channelId: string, model: string, capability?: "image" | "video" | "text" | "audio"): ChannelModelRecord {
     const configured = platformChannelModels(state, channelId).find((item) => item.name === model);
-    if (!configured) throw new HttpError(403, "该模型未在当前平台渠道中开放");
-    if (capability && configured.capability !== capability) throw new HttpError(403, "该模型未开放当前生成能力");
+    if (!configured) throw new ModelUnavailableError(403, "该模型未在当前平台渠道中开放");
+    if (capability && configured.capability !== capability) throw new ModelUnavailableError(403, "该模型未开放当前生成能力");
     return configured;
 }
 
@@ -4885,6 +4934,9 @@ function errorResponse(error: unknown, requestId: string) {
             stack: error instanceof Error ? error.stack : undefined,
         }),
     );
+    if (error instanceof ModelUnavailableError) {
+        return json({ error: { message, code: "MODEL_NOT_AVAILABLE" }, requestId }, status, { "X-Canvas-Dispatch": "rejected" });
+    }
     return json({ error: { message, ...(error instanceof CultivationError ? { code: error.code } : {}) }, requestId }, status);
 }
 
@@ -5545,3 +5597,6 @@ class HttpError extends Error {
         super(message);
     }
 }
+
+// Raised only by platform allow-list validation, before forwarding or reserving quota.
+class ModelUnavailableError extends HttpError {}

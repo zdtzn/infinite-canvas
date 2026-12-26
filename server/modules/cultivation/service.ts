@@ -1,3 +1,5 @@
+import { compensableAmount, type GenerationOutcome } from "../../../shared/image-diagnostics";
+import { findSupportJobs, readDiagnosis } from "./generation-diagnosis";
 import { Database } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 
@@ -59,6 +61,7 @@ export type CultivationImageBalanceUpdate = {
   imageBalance: number;
   expectedImageBalance: number;
   adjustmentId: string;
+  sourceJobId?: string;
   reason?: string;
 };
 export type CultivationRealmUpdate = {
@@ -304,7 +307,7 @@ export function createCultivationService(
   }
 
   function setImageBalance(adminUserId: string, userId: string, input: CultivationImageBalanceUpdate) {
-    if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key) => !["imageBalance", "expectedImageBalance", "adjustmentId", "reason"].includes(key)))
+    if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key) => !["imageBalance", "expectedImageBalance", "adjustmentId", "reason", "sourceJobId"].includes(key)))
       throw new CultivationError("生图次数调整参数无效", 400, "WALLET_ADJUSTMENT_INVALID");
     if (!Number.isSafeInteger(input.imageBalance) || input.imageBalance < 0 || !Number.isSafeInteger(input.expectedImageBalance) || input.expectedImageBalance < 0)
       throw new CultivationError("生图次数必须为非负安全整数", 400, "WALLET_BALANCE_INVALID");
@@ -312,12 +315,15 @@ export function createCultivationService(
       throw new CultivationError("调整请求编号无效", 400, "WALLET_SOURCE_INVALID");
     if (input.reason !== undefined && (typeof input.reason !== "string" || input.reason.length > 300))
       throw new CultivationError("调整说明最多 300 字", 400, "WALLET_REASON_INVALID");
+    if (input.sourceJobId !== undefined && (typeof input.sourceJobId !== "string" || !/^[0-9a-f]{64}$/.test(input.sourceJobId) || !input.reason?.trim()))
+      throw new CultivationError("补发需要有效的原任务和原因");
     const reason = normalizeAdminAdjustmentReason(input.reason || "");
     const delta = input.imageBalance - input.expectedImageBalance;
     return database.transaction(() => {
       const existing = database.query("SELECT user_id, package_id, operator_user_id, delta, balance_after, reason FROM wallet_ledger WHERE kind = 'admin_grant' AND source_id = ?").get(input.adjustmentId) as { user_id: string; package_id: string | null; operator_user_id: string; delta: number; balance_after: number; reason: string } | null;
       if (existing) {
-        if (existing.user_id !== userId || existing.package_id !== null || existing.operator_user_id !== adminUserId || existing.delta !== delta || existing.balance_after !== input.imageBalance || existing.reason !== reason)
+        const linked = database.query("SELECT job_id FROM generation_diagnostics WHERE adjustment_id = ?").get(input.adjustmentId) as { job_id: string } | null;
+        if (linked?.job_id !== input.sourceJobId || existing.user_id !== userId || existing.package_id !== null || existing.operator_user_id !== adminUserId || existing.delta !== delta || existing.balance_after !== input.imageBalance || existing.reason !== reason)
           throw new CultivationError("调整请求编号已用于其他操作", 409, "WALLET_SOURCE_CONFLICT");
         return getProfile(userId);
       }
@@ -326,9 +332,16 @@ export function createCultivationService(
       if (balance !== input.expectedImageBalance)
         throw new CultivationError("生图可用次数已变化，请刷新后重新调整", 409, "WALLET_BALANCE_CONFLICT");
       ensureUser(userId, false);
+      if (input.sourceJobId) {
+        const row = readDiagnosis(database, input.sourceJobId);
+        if (!row || row.userId !== userId || delta <= 0 || delta > compensableAmount(row))
+          throw new CultivationError("原任务尚未核实、已补发或超过实扣数量，请重新查单", 409, "WALLET_SOURCE_CONFLICT");
+        const updated = database.query("UPDATE generation_diagnostics SET adjustment_id = ? WHERE job_id = ? AND adjustment_id IS NULL").run(input.adjustmentId, input.sourceJobId);
+        if (updated.changes !== 1) throw new CultivationError("原任务已有补发记录", 409, "WALLET_SOURCE_CONFLICT");
+      }
       // A zero-delta entry also records the intent so retries cannot reset later usage.
       adjustWallet(userId, delta, "admin_grant", input.adjustmentId, null, adminUserId, reason);
-      audit(database, adminUserId, userId, "cultivation.user.image_balance", reason, { imageBalance: balance }, { imageBalance: input.imageBalance }, now().getTime());
+      audit(database, adminUserId, userId, "cultivation.user.image_balance", reason, { imageBalance: balance }, { imageBalance: input.imageBalance, sourceJobId: input.sourceJobId }, now().getTime());
       return getProfile(userId);
     })();
   }
@@ -1058,6 +1071,29 @@ export function createCultivationService(
     );
   }
 
+  function recordGenerationOutcome(jobId: string, outcome: GenerationOutcome) {
+    database.query(`
+      INSERT INTO generation_diagnostics(job_id, summary_json)
+      SELECT job_id, ? FROM generation_usage WHERE job_id = ?
+      ON CONFLICT(job_id) DO UPDATE SET summary_json = excluded.summary_json
+    `).run(JSON.stringify(outcome), jobId);
+  }
+
+  function diagnoseGeneration(adminUserId: string, query: string) {
+    if (typeof query !== "string" || !/^[a-zA-Z0-9_:-]{8,128}$/.test(query)) throw new CultivationError("请粘贴完整支持编号或任务编号");
+    let id = query;
+    if (/^DQ-/i.test(query)) {
+      if (!/^DQ-[a-f0-9]{16}$/i.test(query)) throw new CultivationError("请粘贴完整支持编号");
+      const jobs = findSupportJobs(database, query);
+      if (jobs.length > 1) throw new CultivationError("支持编号有重合，请提供完整任务编号");
+      id = jobs[0]?.job_id || "";
+    }
+    const row = readDiagnosis(database, id);
+    if (!row) throw new CultivationError("未查到对应使用记录，请核对编号和提交方式", 404);
+    audit(database, adminUserId, row.userId, "cultivation.job.diagnosis", "核对任务 " + row.jobId, null, null, now().getTime());
+    return row;
+  }
+
   function listGenerationUsage(userId: string | null, page = 1, pageSize = 20) {
     return paginatedQuery(
       database,
@@ -1225,6 +1261,8 @@ export function createCultivationService(
     listUsers,
     listLedger,
     listGenerationUsage,
+    diagnoseGeneration,
+    recordGenerationOutcome,
     listChannelMetrics,
     listAuditLogs,
     listLoginLogs,

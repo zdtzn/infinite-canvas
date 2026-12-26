@@ -59,6 +59,9 @@ import { useUserStore } from "@/stores/use-user-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { AnnouncementAdminPanel } from "./announcement-admin-panel";
 import { PerformancePanel } from "./components/performance-panel";
+import { balancePreview } from "./components/balance-adjustment";
+import { ModelCoverage } from "./components/model-coverage";
+import { JobDiagnosis } from "./components/job-diagnosis";
 import { ImageBalanceModal } from "./components/image-balance-modal";
 import { UserIdentity } from "./components/user-identity";
 import { resolveAdminRecordKind, resolveAdminSection, type AdminRecordKind, type AdminSectionKey } from "./navigation";
@@ -115,7 +118,7 @@ const accountStatusOptions = [
     { value: "BANNED", label: "已封禁" },
 ];
 
-const imageBalanceHelp = "不含运行中任务已占用的次数；生成失败后会退回占用次数。";
+const imageBalanceHelp = "可用灵卷不含运行中已占用的部分，未生成部分按实际结算返还。调整余额不会改变生图权限和其他服务额度。";
 
 const adminSections = [
     { key: "users", group: "日常管理", label: "用户与次数", title: "用户与次数", description: "找到用户，调整可用次数或管理账号。", icon: Users },
@@ -284,6 +287,13 @@ function AdminCultivationContent() {
     );
 }
 
+function ImageEntitlement({ user }: { user: AdminCultivationUser }) {
+    return <div className="text-right">
+        <strong className="cultivation-count">{user.unlimited ? "生图不限次" : "按额度生图"}</strong>
+        <div className="mt-1 text-xs text-muted-foreground">{typeof user.paidImages === "number" ? `可用 ${user.paidImages.toLocaleString()} 灵卷` : "余额待读取"}</div>
+    </div>;
+}
+
 function UsersPanel({ page, searchFromUrl, searchFocus, onPageChange, onSearchChange, onEdit, onAdjustBalance, onOpenRecords }: { page: number; searchFromUrl: string; searchFocus: number; onPageChange: (page: number) => void; onSearchChange: (search: string) => void; onEdit: (user: AdminCultivationUser) => void; onAdjustBalance: (user: AdminCultivationUser) => void; onOpenRecords: (userId: string) => void }) {
     const queryClient = useQueryClient();
     const [searchDraft, setSearchDraft] = useState(searchFromUrl);
@@ -315,11 +325,11 @@ function UsersPanel({ page, searchFromUrl, searchFocus, onPageChange, onSearchCh
             render: (_: unknown, user) => <UserIdentity user={user} />,
         },
         {
-            title: <Tooltip title={imageBalanceHelp}><span>生图次数</span></Tooltip>,
+            title: <Tooltip title={imageBalanceHelp}><span>生图权限与灵卷</span></Tooltip>,
             key: "imageBalance",
             width: 148,
             align: "right",
-            render: (_: unknown, user) => <strong className="cultivation-count">{user.unlimited ? "无限" : `${(user.paidImages ?? 0).toLocaleString()} 次`}</strong>,
+            render: (_: unknown, user) => <ImageEntitlement user={user} />,
         },
         {
             title: "状态",
@@ -333,7 +343,7 @@ function UsersPanel({ page, searchFromUrl, searchFocus, onPageChange, onSearchCh
             width: 248,
             render: (_: unknown, user) => (
                 <div className="cultivation-user-actions">
-                    <Button type="link" className="min-h-11" onClick={() => onAdjustBalance(user)} aria-label={`调整 ${user.displayName} 的生图次数`}>调整次数</Button>
+                    <Button type="link" className="min-h-11" onClick={() => onAdjustBalance(user)} aria-label={`调整 ${user.displayName} 的灵卷余额`}>调整灵卷</Button>
                     <Button type="text" className="min-h-11" onClick={() => onEdit(user)} aria-label={`管理 ${user.displayName}`}>管理</Button>
                     <Button type="text" className="min-h-11" onClick={() => onOpenRecords(user.userId)} aria-label={`查看 ${user.displayName} 的记录`}>记录</Button>
                 </div>
@@ -378,9 +388,9 @@ function UsersPanel({ page, searchFromUrl, searchFocus, onPageChange, onSearchCh
             <div className="cultivation-users-mobile" aria-busy={isFetching}>
                 {data?.items.length ? data.items.map((user) => <article key={user.userId} className="cultivation-user-card">
                     <div className="cultivation-user-card-heading"><UserIdentity user={user} /><AccountStatusTag status={user.status} /></div>
-                    <div className="cultivation-user-card-balance"><span>生图次数</span><strong className="cultivation-count">{user.unlimited ? "无限" : <>{(user.paidImages ?? 0).toLocaleString()} <small>次</small></>}</strong></div>
+                    <div className="cultivation-user-card-balance"><span>生图权限与灵卷</span><ImageEntitlement user={user} /></div>
                     <div className="cultivation-user-card-actions">
-                        <Button className="min-h-11" onClick={() => onAdjustBalance(user)} aria-label={`调整 ${user.displayName} 的生图次数`}>调整次数</Button>
+                        <Button className="min-h-11" onClick={() => onAdjustBalance(user)} aria-label={`调整 ${user.displayName} 的灵卷余额`}>调整灵卷</Button>
                         <Button type="text" className="min-h-11" onClick={() => onEdit(user)} aria-label={`管理 ${user.displayName}`}>管理</Button>
                         <Button type="text" className="min-h-11" onClick={() => onOpenRecords(user.userId)} aria-label={`查看 ${user.displayName} 的记录`}>记录</Button>
                     </div>
@@ -488,13 +498,13 @@ function UserDrawer({
                         <AccountStatusTag status={user.status} />
                     </div>
                     <div className="cultivation-drawer-balance">
-                        <div><span>生图次数</span><strong className="cultivation-drawer-balance-value cultivation-count">{user.unlimited ? "无限" : <>{(user.paidImages ?? 0).toLocaleString()} <small>次</small></>}</strong></div>
+                        <div><span>生图权限与灵卷</span><ImageEntitlement user={user} /></div>
                         <div className="cultivation-drawer-balance-actions">
-                            <Button type="primary" className="min-h-11" disabled={loading} onClick={() => dirty ? confirmDiscard(onAdjustBalance) : onAdjustBalance()}>调整次数</Button>
+                            <Button type="primary" className="min-h-11" disabled={loading} onClick={() => dirty ? confirmDiscard(onAdjustBalance) : onAdjustBalance()}>调整灵卷</Button>
                             <Button type="text" className="min-h-11" disabled={loading} onClick={() => dirty ? confirmDiscard(onOpenRecords) : onOpenRecords()}>查看记录</Button>
                         </div>
                     </div>
-                    {!user.unlimited ? <p className="mt-1 text-xs text-muted-foreground">{imageBalanceHelp}</p> : null}
+                    <p className="mt-1 text-xs text-muted-foreground">{imageBalanceHelp}</p>
                 </div>
             ) : null}
             <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)}>
@@ -914,6 +924,9 @@ function RealmDrawer({ realm, onClose, onSubmit }: { realm: CultivationRealmConf
                         <InputNumber min={1} className="w-full" />
                     </Form.Item>
                 </div>
+                {dirty && realm && <Form.Item noStyle shouldUpdate>{() => (
+                    <p className="cultivation-drawer-intro" role="status">生效范围 · {realm.name} 下 {realm.stages.length} 个阶段。其他服务额度 {realm.dailyLimit ?? "不限"} → {form.getFieldValue("dailyLimit") ?? "不限"}，保留用户单独覆盖。并发 {realm.maxConcurrency} → {form.getFieldValue("maxConcurrency")}。</p>
+                )}</Form.Item>}
                 <Form.Item label="突破反馈">
                     <div className="flex gap-2">
                         <Form.Item name="animationPreset" noStyle><Select className="min-w-0 flex-1" options={animationOptions} /></Form.Item>
@@ -973,6 +986,12 @@ function StageDrawer({ stage, capabilities, onClose, onSubmit }: { stage: Cultiv
                 <Form.Item label="已开放能力" name="capabilities" extra="按能力类别分组，选择后会在对应阶段生效。">
                     <Select mode="multiple" maxTagCount="responsive" options={capabilityOptions} />
                 </Form.Item>
+                {dirty && stage && <Form.Item noStyle shouldUpdate>{() => {
+                    const next: string[] = form.getFieldValue("capabilities") || [];
+                    const changed = capabilities.filter((item) => next.includes(item.key) !== stage.capabilities.includes(item.key));
+                    return <p className="cultivation-drawer-intro" role="status">生效范围 · {stage.name} 阶段，升级修为 {stage.requiredXp} → {form.getFieldValue("requiredXp")}。
+                        {changed.map((item) => (next.includes(item.key) ? "新增 " : "移除 ") + item.label + (!item.active ? "（总开关已关）" : "")).join("、")}</p>;
+                }}</Form.Item>}
                 <Form.Item label="修改原因" name="reason" rules={[{ required: true, min: 2, message: "请填写修改原因" }]}>
                     <Input.TextArea rows={2} maxLength={300} showCount />
                 </Form.Item>
@@ -1044,7 +1063,10 @@ function CapabilityEditor({ configuration, onSaved }: { configuration: Cultivati
         onError: (error) => message.error(error instanceof Error ? error.message : "更新失败"),
     });
     const update = (key: string, active: boolean) => {
-        promptReason(active ? "启用能力" : "停用能力", (reason) => mutation.mutate({ key, active, reason }));
+        const count = configuration.realms.reduce((sum, realm) => sum + realm.stages.filter((stage) => stage.capabilities.includes(key)).length, 0);
+        const label = configuration.capabilities.find((item) => item.key === key)?.label || key;
+        promptReason(active ? "启用能力" : "停用能力", (reason) => mutation.mutate({ key, active, reason }),
+            `${label} · 当前有 ${count} 个阶段分配了此能力。${active ? "已启用的相应阶段可按规则使用。" : "保存后立即停用，保留各阶段原分配。"}`);
     };
     return (
         <section className="cultivation-admin-section">
@@ -1354,6 +1376,7 @@ function MonitoringPanel() {
                     {system.isError || channels.isError ? <Button onClick={() => void Promise.all([system.refetch(), channels.refetch()])}>重试读取</Button> : null}
                 </div>
             </section>
+            <ModelCoverage />
             <section className="cultivation-admin-panel">
                 <div className="cultivation-admin-panel-header">
                     <div>
@@ -1516,6 +1539,7 @@ function LogPanel({ kind, userId, onOpenUser }: { kind: LogKind; userId: string;
     const { data, isFetching, isError, refetch } = useQuery({ queryKey: ["admin", "cultivation", kind, page, userId], queryFn: () => fetchCultivationLog<LogRow>(kind, page, 20, userId) });
     return (
         <>
+            {kind === "usage" && <JobDiagnosis key={userId} />}
             {isError ? <div role="alert"><Result status="error" title="记录加载失败" subTitle="暂时无法读取记录，请重试。" extra={<Button loading={isFetching} onClick={() => void refetch()}>重新加载记录</Button>} /></div> : <Table<LogRow>
                 className="cultivation-admin-table cultivation-admin-log-table"
                 rowKey={(row) => String(row.id || row.job_id || JSON.stringify(row))}
@@ -1553,6 +1577,7 @@ function RecordDetailDrawer({ kind, record, onClose }: { kind: LogKind; record: 
     return (
         <Drawer title={`${recordViewDetails[kind].title}详情`} open={Boolean(record)} width={520} rootClassName="cultivation-admin-overlay cultivation-admin-drawer" onClose={onClose} destroyOnHidden>
             <Descriptions className="cultivation-record-details" column={1} size="small" items={items} />
+            {kind === "usage" && record?.job_id ? <JobDiagnosis jobId={String(record.job_id)} /> : null}
         </Drawer>
     );
 }
@@ -1688,6 +1713,8 @@ function getLogColumns(kind: LogKind, onOpenUser: (displayName: string) => void)
             user("管理员", "admin_name", "admin_user_id"),
             { title: "操作", dataIndex: "action", key: "action", width: 190, render: (value: unknown) => auditActionLabel(String(value || "")) },
             user("目标用户", "target_name", "target_user_id"),
+            { title: "灵卷变动", key: "balance", width: 158, render: (_, row) => typeof row.before_balance === "number" && typeof row.after_balance === "number"
+                ? <span className="cultivation-count">{balancePreview(row.before_balance, row.after_balance)}</span> : "—" },
             text("原因", "reason"),
             text("时间", "created_at", 170),
         ];
@@ -1912,6 +1939,10 @@ function recordFieldLabel(key: string) {
                 to_stage: "目标阶段",
                 approved_name: "操作人",
                 approved_by: "操作人 ID",
+                source_job_id: "关联原任务",
+                before_balance: "调整前可用灵卷",
+                after_balance: "调整后可用灵卷",
+                balance_delta: "灵卷变动",
                 created_at: "创建时间",
             } as Record<string, string>
         )[key] || key
@@ -1927,7 +1958,8 @@ function auditActionLabel(value: string) {
         (
             {
                 "cultivation.user.update": "更新用户修炼信息",
-                "cultivation.user.image_balance": "调整灵卷次数",
+                "cultivation.job.diagnosis": "核对生成任务",
+                "cultivation.user.image_balance": "调整灵卷余额",
                 "cultivation.breakthrough.approve": "历史人工突破",
                 "cultivation.realm.update": "更新境界规则",
                 "cultivation.stage.update": "更新阶段规则",
@@ -2007,13 +2039,13 @@ const ReasonFormContent = forwardRef<ReasonFormHandle, object>(function ReasonFo
 
 function usePromptReason() {
     const { modal } = App.useApp();
-    return (title: string, onConfirm: (reason: string) => void | Promise<unknown>) => {
+    return (title: string, onConfirm: (reason: string) => void | Promise<unknown>, impact?: string) => {
         const contentRef = createRef<ReasonFormHandle>();
         return modal.confirm({
             rootClassName: "cultivation-admin-overlay",
             title,
             icon: null,
-            content: <ReasonFormContent ref={contentRef} />,
+            content: <>{impact && <p className="mb-3">{impact}</p>}<ReasonFormContent ref={contentRef} /></>,
             okText: "确认",
             cancelText: "取消",
             onOk: async () => {

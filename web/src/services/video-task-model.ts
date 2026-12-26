@@ -36,6 +36,7 @@ export type VideoGenerationLog = {
     seconds: string;
     status: "生成中" | "成功" | "失败";
     phase?: VideoTaskPhase;
+    notSubmitted?: boolean;
     trackingStopped?: boolean;
     agentTaskId?: string;
     connection?: { channelId: string; baseUrl: string; apiFormat: AiConfig["apiFormat"]; serverManaged: boolean };
@@ -98,6 +99,7 @@ export function isActiveVideoTask(log: VideoGenerationLog) {
     return ["queued", "submitting", "polling"].includes(videoTaskPhase(log));
 }
 export function videoTaskLabel(log: VideoGenerationLog) {
+    if (log.phase === "failed" && log.notSubmitted) return "未受理";
     if (log.phase === "submitting" && log.trackingStopped) return "正在确认结果";
     return { queued: log.task ? "等待查看" : "排队中", submitting: "提交中", polling: "生成中", paused: "已停止查看", unknown: "结果待确认", succeeded: "已完成", failed: "生成失败", canceled: "已移出队列" }[videoTaskPhase(log)];
 }

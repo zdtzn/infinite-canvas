@@ -311,6 +311,7 @@ export function AnnouncementAdminPanel() {
                     <Form.Item name="summary" label="简短摘要" extra="用于自动提醒中快速说明重点。">
                         <Input maxLength={240} showCount placeholder="用一句话说明这次公告的核心内容" />
                     </Form.Item>
+                    <p role="status" className="mb-3 text-sm">可见范围 · {selectedStatus === "published" ? "全站登录用户可见，未读用户会收到提醒" : "仅管理员可见，用户端不展示"}</p>
                     <details className="mb-6">
                         <summary className="cursor-pointer text-base font-semibold">发布设置 · {statusOptions.find((option) => option.value === (selectedStatus || editing?.status || "draft"))?.label}</summary>
                         <div className="announcement-admin-form-grid mt-4">

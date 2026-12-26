@@ -11,7 +11,7 @@ import { shallow } from "zustand/shallow";
 import { completedServerImages, requestEdit, requestGeneration, requestImageQuestion, retryServerImageJob } from "@/services/api/image";
 import { requestAudioGeneration, storeGeneratedAudio } from "@/services/api/audio";
 import { requestVideoGeneration, pollVideoGenerationTask, storeGeneratedVideo } from "@/services/api/video";
-import { defaultConfig, modelOptionName, resolveModelRequestConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import { defaultConfig, modelPreflight, modelOptionName, resolveModelRequestConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { CanvasSelectionToolbar } from "@/components/canvas/canvas-selection-toolbar";
 import { createThumbnailFromImageElement, deleteStoredImages, fitImageWithinEdge, uploadImage, type UploadedImage } from "@/services/image-storage";
@@ -3304,6 +3304,11 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
         async (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string) => {
             const sourceNode = nodesRef.current.find((node) => node.id === nodeId);
             const generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode);
+            const issue = modelPreflight(generationConfig, generationConfig.model, mode);
+            if (issue) {
+                message.warning(issue);
+                return;
+            }
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
                 openConfigDialog(true);
                 return;

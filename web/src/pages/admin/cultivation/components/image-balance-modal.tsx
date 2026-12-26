@@ -1,15 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Form, Input, InputNumber, Modal } from "antd";
+import { App, Button, Form, Input, InputNumber, Modal, Segmented } from "antd";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { friendlyErrorMessage } from "@/lib/friendly-error";
 import { fetchAdminCultivationUsers, ServerRequestError, updateAdminImageBalance, type CultivationProfile } from "@/services/server-api";
 import { useUserStore } from "@/stores/use-user-store";
+import { adjustmentTarget, balancePreview, type Adjustment } from "./balance-adjustment";
+import { compensableAmount, supportNumber, type GenerationDiagnosis } from "../../../../../../shared/image-diagnostics";
 import { UserIdentity } from "./user-identity";
 
 type ImageBalanceInput = Parameters<typeof updateAdminImageBalance>[1];
 type ImageBalanceValues = Omit<ImageBalanceInput, "adjustmentId">;
-type BalanceUser = Pick<CultivationProfile, "userId" | "displayName" | "avatarUrl" | "paidImages">;
+type BalanceUser = Pick<CultivationProfile, "userId" | "displayName" | "avatarUrl" | "paidImages" | "unlimited" | "proxyQuota">;
 
 const unconfirmedMessage = "本次调整结果尚未确认，请重试确认，不会重复增减次数。可在本页重新打开，继续确认本次调整。";
 
@@ -52,13 +54,14 @@ export function createImageBalanceIntentStore() {
 
 const imageBalanceIntents = createImageBalanceIntentStore();
 
-export function ImageBalanceModal({ user, onClose }: { user: BalanceUser; onClose: () => void }) {
+export function ImageBalanceModal({ user, onClose, source, onSaved }: { user: BalanceUser; onClose: () => void; source?: GenerationDiagnosis; onSaved?: () => void }) {
     const { message } = App.useApp();
     const queryClient = useQueryClient();
     const adminId = useUserStore((state) => state.user?.id || "");
     const ownerRef = useRef(adminId);
     const [restoredIntent] = useState(() => imageBalanceIntents.get(adminId, user.userId));
-    const [imageBalance, setImageBalance] = useState<number | null>(restoredIntent?.imageBalance ?? user.paidImages ?? 0);
+    const [mode, setMode] = useState<Adjustment>(restoredIntent ? "set" : "add");
+    const [amount, setAmount] = useState<number | null>(restoredIntent?.imageBalance ?? null);
     const [expectedBalance, setExpectedBalance] = useState(restoredIntent?.expectedImageBalance ?? user.paidImages ?? 0);
     const [reason, setReason] = useState(restoredIntent?.reason ?? "");
     const [pending, setPending] = useState<"save" | "reload" | null>(null);
@@ -68,7 +71,13 @@ export function ImageBalanceModal({ user, onClose }: { user: BalanceUser; onClos
     const errorRef = useRef<HTMLDivElement>(null);
     const savingRef = useRef(false);
     const inputId = useId();
-    const valid = imageBalance !== null && Number.isSafeInteger(imageBalance) && imageBalance >= 0;
+    const imageBalance = adjustmentTarget(mode, expectedBalance, amount);
+    const sourceId = restoredIntent ? restoredIntent.sourceJobId : source?.jobId;
+    const max = source ? compensableAmount(source) : 0;
+    const exceeds = Boolean(!unknown && source && imageBalance !== null && imageBalance - expectedBalance > max);
+    const needsReason = Boolean(sourceId && !reason.trim());
+    const valid = imageBalance !== null && !exceeds;
+    const invalid = amount !== null && !valid;
     const sameAdmin = Boolean(adminId && adminId === ownerRef.current);
     const isCurrentAdmin = () => sameAdmin && useUserStore.getState().user?.id === adminId;
 
@@ -83,17 +92,18 @@ export function ImageBalanceModal({ user, onClose }: { user: BalanceUser; onClos
     }, [error]);
 
     const save = async () => {
-        if (!isCurrentAdmin() || savingRef.current || conflict || (!unknown && (!valid || imageBalance === expectedBalance))) return;
+        if (!isCurrentAdmin() || savingRef.current || conflict || needsReason || (!unknown && (!valid || imageBalance === expectedBalance))) return;
         savingRef.current = true;
         setPending("save");
         setError("");
         try {
-            await imageBalanceIntents.submit(adminId, user.userId, { imageBalance: imageBalance!, expectedImageBalance: expectedBalance, reason });
+            await imageBalanceIntents.submit(adminId, user.userId, { imageBalance: imageBalance!, expectedImageBalance: expectedBalance, reason, ...(sourceId ? { sourceJobId: sourceId } : {}) });
             if (!isCurrentAdmin()) return;
             void queryClient.invalidateQueries({ queryKey: ["admin", "cultivation"] });
             void queryClient.invalidateQueries({ queryKey: ["cultivation", "profile"] });
             void queryClient.invalidateQueries({ queryKey: ["wallet"] });
             message.success("本次调整已确认");
+            onSaved?.();
             onClose();
         } catch (failure) {
             if (!isCurrentAdmin()) return;
@@ -129,23 +139,34 @@ export function ImageBalanceModal({ user, onClose }: { user: BalanceUser; onClos
         }
     };
 
-    const delta = valid ? imageBalance! - expectedBalance : 0;
     const locked = Boolean(pending) || unknown;
-    const okText = unknown ? "重试确认" : !valid ? "设置次数" : imageBalance === expectedBalance ? "次数未变化" : `设置为 ${imageBalance!.toLocaleString()} 次`;
+    const okText = unknown ? "重试确认" : !valid ? "确认调整" : imageBalance === expectedBalance ? "余额未变化" : `确认调整为 ${imageBalance.toLocaleString()} 灵卷`;
+    const operation = { add: "增加", remove: "扣减", set: "设为" }[mode];
+    const validationError = exceeds ? "本次补发不能超过实扣的 " + max + " 张" : mode === "remove" && amount !== null && amount > expectedBalance ? "扣减数量超过当前余额" : "请输入有效的非负整数，调整结果不能超出安全范围";
     return (
-        <Modal title="调整灵卷次数" width={480} rootClassName="cultivation-admin-overlay cultivation-admin-balance-modal" open onCancel={() => !savingRef.current && onClose()} onOk={() => void save()} okText={okText} cancelText={unknown ? "稍后确认" : "取消"} confirmLoading={pending === "save"} okButtonProps={{ disabled: Boolean(pending) || !sameAdmin || conflict || (!unknown && (!valid || imageBalance === expectedBalance)) }} cancelButtonProps={{ disabled: Boolean(pending) }} closable={!pending} keyboard={!pending} mask={{ closable: !pending }}>
+        <Modal title="调整灵卷余额" width={496} rootClassName="cultivation-admin-overlay cultivation-admin-balance-modal" open onCancel={() => !savingRef.current && onClose()} onOk={() => void save()} okText={okText} cancelText={unknown ? "稍后确认" : "取消"} confirmLoading={pending === "save"} okButtonProps={{ disabled: Boolean(pending) || !sameAdmin || conflict || needsReason || (!unknown && (!valid || imageBalance === expectedBalance)) }} cancelButtonProps={{ disabled: Boolean(pending) }} closable={!pending} keyboard={!pending} mask={{ closable: !pending }}>
             <div className="cultivation-balance-owner"><UserIdentity user={user} /></div>
-            <div className="cultivation-balance-current"><span>{unknown ? "本次调整前灵卷次数" : conflict ? "上次读取灵卷次数" : "当前灵卷次数"}</span><strong>{expectedBalance.toLocaleString()} 次</strong></div>
+            {user.userId.length > 8 && <p className="mb-2 select-text break-all text-xs text-muted-foreground">完整 UID　{user.userId}</p>}
+            <div className="cultivation-balance-current"><span>{unknown ? "本次调整前" : conflict ? "上次读取" : "当前可用"}</span><strong>{expectedBalance.toLocaleString()} 灵卷</strong></div>
+            <p className="mb-4 text-xs leading-5 text-muted-foreground">
+                {user.unlimited ? "生图不限次，调整余额不会改变权限。" : "只调整可用灵卷，不含已占用的部分。"}
+                {user.proxyQuota ? `其他服务${user.proxyQuota.unlimited ? "不限次" : "今日剩余 " + user.proxyQuota.remainingToday + " 次"}，不受此次调整影响。` : ""}
+            </p>
+            {sourceId && <p className="mb-3 text-sm">关联补发 · {supportNumber(sourceId)}{!unknown && source ? ` · 已自动退还 ${source.refunded}，最多补发 ${max} 张，仅限一次。` : ""}</p>}
+            {unknown && source && <p className="mb-3">请先确认上次未完成的调整，本次不会发起新补发。</p>}
             <Form className="cultivation-balance-form" layout="vertical" onFinish={() => void save()}>
-                <Form.Item label="调整后灵卷次数" htmlFor={inputId} extra={<span id={`${inputId}-help`}>填写 100，表示调整后灵卷次数为 100 次。</span>} validateStatus={!valid ? "error" : undefined} help={!valid ? <span id={`${inputId}-error`}>请输入不小于 0 的整数</span> : undefined}>
-                    <InputNumber id={inputId} autoFocus min={0} max={Number.MAX_SAFE_INTEGER} precision={0} size="large" suffix="次" style={{ width: "100%" }} value={imageBalance} onChange={(value) => setImageBalance(typeof value === "number" ? value : null)} disabled={locked} aria-describedby={`${inputId}-help${!valid ? ` ${inputId}-error` : ""}`} onPressEnter={() => void save()} />
+                {!sourceId && <Segmented block className="mb-4" aria-label="调整方式" disabled={locked} value={mode} options={[
+                    { value: "add", label: "增加" }, { value: "remove", label: "扣减" }, { value: "set", label: "设为" },
+                ]} onChange={(value) => { setMode(value as Adjustment); setAmount(null); }} />}
+                <Form.Item label={mode === "set" ? "调整后的余额" : operation + "数量"} htmlFor={inputId} validateStatus={invalid ? "error" : undefined} help={invalid ? <span id={`${inputId}-error`}>{validationError}</span> : undefined}>
+                    <InputNumber id={inputId} autoFocus inputMode="numeric" size="large" suffix="灵卷" style={{ width: "100%" }} value={amount} placeholder={mode === "set" ? "填写最终余额" : "填写本次" + operation + "的数量"}
+                        onChange={(value) => setAmount(typeof value === "number" ? value : null)} disabled={locked} aria-describedby={invalid ? `${inputId}-error` : undefined} />
                 </Form.Item>
-                <p className="cultivation-balance-preview" aria-live="polite">{expectedBalance.toLocaleString()} 次 → {valid ? `${imageBalance!.toLocaleString()} 次（${delta === 0 ? "次数不变" : `${delta > 0 ? "增加" : "减少"} ${Math.abs(delta).toLocaleString()} 次`}）` : "待填写"}</p>
-                <p className="mb-4 text-xs text-muted-foreground">可用次数不含运行中任务已占用的次数；生成失败后会退回占用次数。</p>
-                <details className="mb-4" open={unknown && Boolean(reason) ? true : undefined}>
-                    <summary className="cursor-pointer text-sm">调整说明（选填）</summary>
-                    <Input.TextArea className="mt-3" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={300} rows={2} disabled={locked} aria-label="调整说明" placeholder="补充本次调整的背景" />
-                </details>
+                <p className="cultivation-balance-preview" aria-live="polite">{valid ? balancePreview(expectedBalance, imageBalance) + " 灵卷" : "待填写有效数量"}</p>
+                <div className="mb-4">
+                    <label className="text-sm" htmlFor={`${inputId}-reason`}>调整说明（{sourceId ? "必填" : "选填"}，将写入管理记录）</label>
+                    <Input.TextArea id={`${inputId}-reason`} className="mt-2" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={300} rows={2} disabled={locked} aria-label="调整说明" placeholder="补充本次调整的背景" />
+                </div>
                 {error ? <div ref={errorRef} tabIndex={-1} role="alert" className="cultivation-balance-error"><p>{error}</p>{conflict ? <Button className="mt-2" onClick={() => void reload()} loading={pending === "reload"} disabled={Boolean(pending)}>读取最新次数</Button> : null}</div> : null}
             </Form>
         </Modal>

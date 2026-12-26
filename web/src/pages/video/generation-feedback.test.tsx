@@ -46,3 +46,10 @@ test("task center keeps uncertain and paused video charge warnings outside detai
         if (phase === "paused") expect(primary).toContain("继续查看");
     }
 });
+
+test("a confirmed local rejection shows a corrective action, without suggesting a replay", () => {
+    const html = renderToStaticMarkup(<FailedVideoCard notSubmitted error="视频模型不可用" onRetry={() => {}} />);
+    expect(html).toContain("视频任务未受理");
+    expect(html).toContain("核对视频模型");
+    expect(html).not.toMatch(/可能再次计费|再试一次/);
+});

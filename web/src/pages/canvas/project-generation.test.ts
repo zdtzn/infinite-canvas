@@ -8,6 +8,7 @@ import { persist } from "zustand/middleware";
 import { shallow } from "zustand/shallow";
 import { MIN_CANVAS_SCALE } from "@/types/canvas";
 import { settleWithConcurrency } from "@/lib/async-pool";
+import { prepareReferences } from "@/services/image-preparation";
 
 // Read only production sources. No imports of application initialization, credentials,
 // browser profiles, or networking. Execute the exact extracted callback bodies.
@@ -254,6 +255,7 @@ test("navigation detaches without DELETE and keeps a recoverable job", async () 
     const canceled: string[] = [];
     let pollOptions: any;
     Object.assign(c, {
+        prepareReferences,
         deriveImageModelCapabilities: () => ({}),
         resolveSupportedImageQuality: () => "auto",
         resolveSupportedImageOutputFormat: () => "png",
@@ -476,6 +478,7 @@ test("snapshot restore rejects a fresh generation that already entered image pre
     Object.assign(c, {
         effectiveConfig: {},
         buildGenerationConfig: () => ({}),
+        modelPreflight: () => null,
         isAiConfigReady: () => true,
         getNodeDefinition: () => ({ useBuiltinPanel: { mode: "image", writeBackToSelf: true } }),
         buildNodeGenerationContext: (...args: any[]) => ({ prompt: args[3], referenceImages: [] }),
@@ -630,6 +633,7 @@ function batchFixture(limit = 2) {
     const canceled: string[] = [];
     Object.assign(c, {
         nanoid: () => `node-${++sequence}`, effectiveConfig: { model: "model", count: "2" }, buildGenerationConfig: (cfg: any) => cfg,
+        modelPreflight: () => null,
         isAiConfigReady: () => true, getNodeDefinition: () => null, buildNodeGenerationContext: (_id: string, _ns: any, _cs: any, prompt: string) => ({ prompt, referenceImages: [] }),
         hydrateNodeGenerationContext: async (ctx: any) => ctx, applyCameraPrompt: (p: string) => p,
         resolveImageModelSettings: () => ({ capabilities: { maxReferences: 4 }, channel: { baseUrl: "fixture" } }),
@@ -842,4 +846,15 @@ test("a submission accepted before refresh is recovered by its receipt without a
     await next.c.resumeCanvasImageJob(next.c.nodes[0], new AbortController().signal);
     assert.equal(next.c.nodes[0].metadata.content, "result");
     assert.equal(submissions, 1);
+});
+
+test("canvas generation stops before preparing or dispatching an unsupported model", async () => {
+    const { c, start, requests } = batchFixture();
+    const notices: string[] = [];
+    c.modelPreflight = () => "当前模型未开放该能力";
+    c.message.warning = (reason: string) => notices.push(reason);
+    c.isAiConfigReady = () => assert.fail("must check capabilities before credentials");
+    await start();
+    assert.deepEqual(notices, ["当前模型未开放该能力"]);
+    assert.equal(requests.length, 0);
 });

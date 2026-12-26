@@ -39,6 +39,7 @@ type AssetStore = {
     hydrated: boolean;
     ownerUserId: string;
     serverHydrated: boolean;
+    serverLibraryInitialized: boolean;
     serverAssetPage: number;
     serverAssetPageSize: number;
     serverAssetHasMore: boolean;
@@ -137,7 +138,7 @@ export const useAssetStore = create<AssetStore>()(
         (set, get) => ({
             hydrated: false,
             ownerUserId: "",
-            serverHydrated: false,
+            serverHydrated: false, serverLibraryInitialized: false,
             serverAssetPage: 0,
             serverAssetPageSize: 60,
             serverAssetHasMore: false,
@@ -254,7 +255,7 @@ export const useAssetStore = create<AssetStore>()(
                     serverAssetMoreTask = null;
                     set({
                         ownerUserId: userId,
-                        serverHydrated: false,
+                        serverHydrated: false, serverLibraryInitialized: false,
                         serverAssetPage: 0,
                         serverAssetHasMore: false,
                         serverAssetLoading: false,
@@ -275,7 +276,7 @@ export const useAssetStore = create<AssetStore>()(
                     const pendingIds = new Set(current.syncOutbox.filter((entry) => entry.userId === userId).map((entry) => entry.assetId));
                     const localAssets = canMigrateLocal ? current.assets.filter((asset) => !pendingIds.has(asset.id)) : [];
                     const localAlreadyMigrated = current.migratedUserIds.includes(userId);
-                    if (!canMigrateLocal) set({ assets: [], ownerUserId: userId, serverHydrated: false, serverAssetPage: 0, serverAssetHasMore: false, serverAssetLoading: false });
+                    if (!canMigrateLocal) set({ assets: [], ownerUserId: userId, serverHydrated: false, serverLibraryInitialized: false, serverAssetPage: 0, serverAssetHasMore: false, serverAssetLoading: false });
 
                     const remote = await fetchServerAssetLibrary(userId, { page: 1, pageSize: 60 });
                     if (requestVersion !== assetHydrationVersion) return;
@@ -306,6 +307,7 @@ export const useAssetStore = create<AssetStore>()(
                             assets: preservePendingAssets(assets, state.syncOutbox, userId),
                             ownerUserId: userId,
                             serverHydrated: true,
+                            serverLibraryInitialized: Boolean(remote.initialized || plan.writeServer),
                             serverAssetPage: remote.page || 1,
                             serverAssetPageSize: remote.pageSize || 60,
                             serverAssetHasMore: loadedCompleteLibrary ? false : Boolean(remote.hasMore),
@@ -376,7 +378,7 @@ export const useAssetStore = create<AssetStore>()(
                 return {
                     ...value,
                     ownerUserId: typeof value.ownerUserId === "string" ? value.ownerUserId : "",
-                    serverHydrated: false,
+                    serverHydrated: false, serverLibraryInitialized: false,
                     serverAssetPage: 0,
                     serverAssetPageSize: 60,
                     serverAssetHasMore: false,
@@ -398,7 +400,7 @@ export const useAssetStore = create<AssetStore>()(
                     ownerUserId,
                     syncOutbox,
                     assets: preservePendingAssets(sameOwner ? stored?.assets || [] : [], syncOutbox, ownerUserId),
-                    serverHydrated: false,
+                    serverHydrated: false, serverLibraryInitialized: false,
                     serverAssetPage: 0,
                     serverAssetHasMore: false,
                     serverAssetLoading: false,
@@ -461,6 +463,7 @@ async function syncAssetEntry(entry: AssetSyncEntry) {
         if (!currentSyncEntry(entry)) return;
         useAssetStore.setState((state) => ({
             syncOutbox: state.syncOutbox.filter((item) => item.revision !== entry.revision),
+            serverLibraryInitialized: state.serverLibraryInitialized || isActiveAssetOwner(entry.userId),
             // A confirmed write still clears its outbox after an account switch,
             // but late media URL hydration must not update an inactive account.
             assets: !isActiveAssetOwner(entry.userId) ? state.assets : entry.operation === "delete" ? state.assets.filter((asset) => asset.id !== entry.assetId) : state.assets.map((asset) => (asset.id === entry.assetId && saved ? saved : asset)),

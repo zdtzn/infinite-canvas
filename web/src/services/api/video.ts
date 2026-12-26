@@ -7,6 +7,7 @@ import { extractApiErrorMessage } from "@/lib/friendly-error";
 import { getMediaBlob, resolveMediaUrl, uploadMediaFile, type UploadedFile } from "@/services/file-storage";
 import { imageToDataUrl } from "@/services/image-storage";
 import { boolConfig, buildSeedancePromptText, isSeedanceVideoConfig, normalizeSeedanceDuration, normalizeSeedanceRatio, normalizeSeedanceResolution, seedanceVideoReferenceError, SEEDANCE_REFERENCE_LIMITS } from "@/lib/seedance-video";
+import { VideoNotSubmittedError } from "../video-submission";
 import { assertModelAvailable, modelOptionName, resolveModelRequestConfig, resolveModelScript, type AiConfig } from "@/stores/use-config-store";
 import { runModelPlugin } from "./model-plugin";
 import { CALL_SCRIPT_MARKER } from "./call-presets/template";
@@ -67,7 +68,11 @@ export async function createVideoGenerationTask(config: AiConfig, prompt: string
     const expectedUserId = options?.expectedUserId ?? useUserStore.getState().user?.id ?? "";
     const boundOptions = { ...options, expectedUserId };
     const selectedModel = (config.model || config.videoModel).trim();
-    assertModelAvailable(config, selectedModel);
+    try {
+        assertModelAvailable(config, selectedModel, "video");
+    } catch (error) {
+        throw new VideoNotSubmittedError(error instanceof Error ? error.message : "原模型已不可用");
+    }
     const requestConfig = resolveModelRequestConfig(config, selectedModel);
     const script = resolveModelScript(config, selectedModel);
     if (script && !isServerManagedConfig(requestConfig)) return createPluginVideoTask(requestConfig, selectedModel, script, prompt, references, videoReferences, audioReferences, boundOptions);
@@ -224,7 +229,7 @@ async function createOpenAIVideoTask(config: AiConfig, model: string, prompt: st
         if (!created.id) throw new Error("视频接口没有返回任务 ID");
         return { id: created.id, provider: "openai", model, ownerUserId: options?.expectedUserId };
     } catch (error) {
-        throw new Error(readAxiosError(error, "视频任务创建失败"));
+        throw videoCreationError(config, error, "视频任务创建失败");
     }
 }
 
@@ -269,7 +274,7 @@ async function createSeedanceTask(config: AiConfig, model: string, prompt: strin
         if (!created.id) throw new Error("Seedance 接口没有返回任务 ID");
         return { id: created.id, provider: "seedance", model, ownerUserId: options?.expectedUserId };
     } catch (error) {
-        throw new Error(readAxiosError(error, "Seedance 任务创建失败"));
+        throw videoCreationError(config, error, "Seedance 任务创建失败");
     }
 }
 
@@ -402,6 +407,15 @@ function videoResultUrl(payload: VideoResponse | SeedanceTask) {
 
 function readApiErrorMessage(value: unknown): string {
     return extractApiErrorMessage(value);
+}
+
+function videoCreationError(config: ManagedAiConfig, error: unknown, fallback: string) {
+    if (isServerManagedConfig(config) && axios.isAxiosError<{ error?: { code?: string } }>(error)
+        && error.response?.status === 403 && error.response.headers?.["x-canvas-dispatch"] === "rejected"
+        && error.response.data?.error?.code === "MODEL_NOT_AVAILABLE") {
+        return new VideoNotSubmittedError("视频模型配置已变更，请重新选择或联系管理员。");
+    }
+    return new Error(readAxiosError(error, fallback));
 }
 
 function readAxiosError(error: unknown, fallback: string) {

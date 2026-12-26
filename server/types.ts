@@ -75,6 +75,7 @@ export type StoredImageReference = {
   bytes: number;
 };
 export type ImageJobInput = {
+    dispatch?: import("../shared/image-diagnostics").ImageDispatch;
   userId: string;
   channelId: string;
   apiFormat: ProviderProtocol;

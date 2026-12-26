@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { App, Button, Checkbox, Input, Modal, Pagination, Popover, Select, Tag, Tooltip } from "antd";
 
 import { changeRecipeReferences, duplicateImageJob, removeRecipeReference, resolveReferences, type RecipeReference } from "@/lib/image-recipe";
+import { TaskSupport, CopyDraftReport } from "./task-support";
 import { DraftTools, ReferenceBindings } from "./draft-tools";
 import { useImageDraft } from "./use-image-draft";
 import { ModelPicker } from "@/components/model-picker";
@@ -17,7 +18,7 @@ import { friendlyErrorMessage, userFacingErrorMessage } from "@/lib/friendly-err
 import { normalizeMediaFile } from "@/lib/canvas/media-file";
 import { imageReferenceLabel, missingImageReferenceNumbers } from "@/lib/image-reference-prompt";
 import { imageGenerationQualityLabel, imageOutputFormatLabel, imageResolutionLabel, imageSizeLabel } from "@/lib/image-setting-labels";
-import { modelOptionLabel, normalizeImageSizeSelection, resolveModelRequestConfig, resolveModelScript, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import { modelOptionLabel, modelPreflight, normalizeImageSizeSelection, resolveModelRequestConfig, resolveModelScript, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { nanoid } from "nanoid";
 import { formatDuration } from "@/lib/image-utils";
@@ -236,6 +237,8 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
     }, [location, navigate, draft.ready, generationJobs]);
 
     const model = effectiveConfig.imageModel || effectiveConfig.model;
+    const modelIssue = modelPreflight(effectiveConfig, model, "image");
+    const canManageChannels = useUserStore((state) => !PUBLIC_MODE || Boolean(state.user?.admin));
     const resolvedImageSettings = resolveImageModelSettings(effectiveConfig, model, 10);
     const requestImageConfig = resolvedImageSettings.config;
     const activeImageCapabilities = resolvedImageSettings.capabilities;
@@ -244,7 +247,7 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
     const requiredCapabilities = requiredCultivationCapabilities({ model, quality: requestImageConfig.quality, referenceCount: references.length, hasMask: false });
     const referenceLimitReason = references.length > activeImageCapabilities.maxReferences ? `当前模型最多支持 ${activeImageCapabilities.maxReferences} 张参考图，请先移除多余图片` : null;
     const generationBlockReason =
-        (!draft.ready ? "正在恢复本机草稿" : null) ||
+        (!draft.ready ? "正在恢复本机草稿" : null) || modelIssue ||
         (referenceUploads ? "参考图正在处理中，请稍候" : null) ||
         (references.some((item) => !item.dataUrl) ? "有参考图缺失，请补图或明确移除" : null) ||
         (Object.keys(recipe.review).length ? "请先核对变动的参考图编号" : null) || referenceLimitReason ||
@@ -1259,6 +1262,10 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
             </button>}
             {generationBlockReason ? (
                 <div className="mt-2 text-center text-xs text-amber-700 dark:text-amber-400">{generationBlockReason}
+                    {modelIssue && (canManageChannels
+                        ? <button type="button" className="ml-2 underline" onClick={() => openConfigDialog(false, "channels")}>配置图像渠道</button>
+                        : "。请联系管理员。")}
+                    {draft.ready && !referenceUploads && references.some((item) => !item.dataUrl) && <CopyDraftReport files={references} />}
                     {generationBlockReason.includes("灵卷") && <button type="button" className="ml-2 underline" onClick={() => navigate("/wallet")}>查看余额与记录</button>}
                 </div>
             ) : null}
@@ -1498,6 +1505,7 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
                                     {running && generationJob && !previewLog && resultView === "results" ? <GenerationElapsed startedAt={generationJob.startedAt} /> : null}
                                 </div>
                                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 sm:justify-end">
+                                    {resultView === "results" && (generationJob || previewLog) && <TaskSupport key={previewLog?.id ?? generationJob?.id} results={results} historyIds={previewLog ? previewLog.serverJobIds || [] : undefined} count={previewLog?.references?.length ?? generationJob?.references.length ?? 0} />}
                                     {resultView === "results" && !previewLog && generationJob ? (
                                         running ? (
                                             <Button size="small" type="text" disabled={generationJob.results.filter((result) => result.status === "pending").every((result) => result.cancelRequested)} onClick={() => cancelGeneration()}>取消本组</Button>

@@ -1222,6 +1222,17 @@ function runMigrations(database: Database) {
       backfillPromptIndexMetadata(database);
       database.query("INSERT INTO schema_migrations(version, applied_at) VALUES (30, ?)").run(Date.now());
     })();
+  if (!database.query("SELECT 1 FROM schema_migrations WHERE version = 31").get())
+    database.transaction(() => {
+      database.exec(`
+        CREATE TABLE generation_diagnostics (
+          job_id TEXT PRIMARY KEY REFERENCES generation_usage(job_id) ON DELETE CASCADE,
+          summary_json TEXT NOT NULL,
+          adjustment_id TEXT UNIQUE
+        );
+      `);
+      database.query("INSERT INTO schema_migrations(version, applied_at) VALUES (31, ?)").run(Date.now());
+    })();
 }
 
 function migrateLegacyState(

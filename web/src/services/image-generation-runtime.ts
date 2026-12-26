@@ -1,4 +1,5 @@
 import { nanoid } from "nanoid";
+import { PreparationFailure } from "./image-preparation";
 import localforage from "localforage";
 
 import { requestEdit, requestGeneration } from "@/services/api/image";
@@ -41,6 +42,7 @@ export type GenerationResult = {
     serverJobId?: string;
     idempotencyKey?: string;
     retryOfServerJobId?: string;
+    unprepared?: number[];
 };
 
 export type ImageGenerationSnapshot = {
@@ -77,6 +79,7 @@ export type ImageGenerationCompletion = {
 };
 
 type CompletionHandler = (completion: ImageGenerationCompletion) => void | Promise<void>;
+type ClientBatch = { batchId: string; slot: number; slots: number };
 type SlotRunner = (
     snapshot: ImageGenerationSnapshot,
     index: number,
@@ -86,6 +89,7 @@ type SlotRunner = (
     onServerJobArchived?: (job: ServerJob) => void,
     signal?: AbortSignal,
     onProgress?: (progress: ServerJobProgress) => void,
+    clientBatch?: ClientBatch,
 ) => Promise<GeneratedImage>;
 
 let jobs: ImageGenerationJob[] = [];
@@ -207,6 +211,7 @@ export async function retryImageGeneration(index: number, snapshot: ImageGenerat
         cancelRequested: false,
         cancelError: undefined,
         idempotencyKey,
+        unprepared: undefined,
         retryOfServerJobId: job.results[index].serverJobId || job.results[index].retryOfServerJobId,
         serverJobId: undefined,
     });
@@ -391,8 +396,9 @@ function finishJob(jobId: string): ImageGenerationCompletion | undefined {
 }
 
 async function runGenerationSlot(jobId: string, index: number, snapshot: ImageGenerationSnapshot, slotRunner: SlotRunner = requestImageSlot, expectedUserId = runtimeOwnerUserId) {
-    const currentResult = jobs.find((job) => job.id === jobId)?.results[index];
-    if (!currentResult || currentResult.status !== "pending") throw new DOMException("Aborted", "AbortError");
+    const results = jobs.find((job) => job.id === jobId)?.results;
+    const currentResult = results?.[index];
+    if (!results || !currentResult || currentResult.status !== "pending") throw new DOMException("Aborted", "AbortError");
     const controller = new AbortController();
     const { signal } = controller;
     controllers.set(currentResult.id, controller);
@@ -439,7 +445,7 @@ async function runGenerationSlot(jobId: string, index: number, snapshot: ImageGe
             ? restoreServerImage(existingServerJobId, expectedUserId, onServerJobArchived, signal, onProgress)
             : currentResult.retryOfServerJobId && PUBLIC_MODE
               ? retryServerImage(currentResult.retryOfServerJobId, idempotencyKey, expectedUserId, onCreated, onServerJobArchived, signal, onProgress)
-              : slotRunner(snapshot, index, onCreated, expectedUserId, idempotencyKey, onServerJobArchived, signal, onProgress);
+              : slotRunner(snapshot, index, onCreated, expectedUserId, idempotencyKey, onServerJobArchived, signal, onProgress, { batchId: jobId, slot: index + 1, slots: results.length });
         const nextImage = await abortableResult(Promise.resolve(request), signal);
         signal.throwIfAborted();
         if (!isCurrent()) throw new DOMException("Aborted", "AbortError");
@@ -449,7 +455,7 @@ async function runGenerationSlot(jobId: string, index: number, snapshot: ImageGe
         return persistedImage;
     } catch (error) {
         if (isCurrent())
-            updateResult(jobId, index, { status: signal.aborted || (error instanceof DOMException && error.name === "AbortError") ? "canceled" : "failed", error: signal.aborted ? undefined : friendlyErrorMessage(error), cancelRequested: false });
+            updateResult(jobId, index, { status: signal.aborted || (error instanceof DOMException && error.name === "AbortError") ? "canceled" : "failed", error: signal.aborted ? undefined : friendlyErrorMessage(error), unprepared: !signal.aborted && error instanceof PreparationFailure ? error.failed : undefined, cancelRequested: false });
         throw error;
     } finally {
         if (controllers.get(currentResult.id) === controller) {
@@ -460,9 +466,9 @@ async function runGenerationSlot(jobId: string, index: number, snapshot: ImageGe
     }
 }
 
-async function requestImageSlot(snapshot: ImageGenerationSnapshot, _index?: number, onServerJobCreated?: (jobId: string) => void, expectedUserId?: string, idempotencyKey?: string, onServerJobArchived?: (job: ServerJob) => void, signal?: AbortSignal, onProgress?: (progress: ServerJobProgress) => void) {
+async function requestImageSlot(snapshot: ImageGenerationSnapshot, _index?: number, onServerJobCreated?: (jobId: string) => void, expectedUserId?: string, idempotencyKey?: string, onServerJobArchived?: (job: ServerJob) => void, signal?: AbortSignal, onProgress?: (progress: ServerJobProgress) => void, clientBatch?: ClientBatch) {
     const itemStartedAt = Date.now();
-    const options = { signal, onProgress, cancelOnAbort: false, onJobCreated: onServerJobCreated, onJobArchived: onServerJobArchived, source: { route: "/image", label: "生图工作台" }, expectedUserId, idempotencyKey, preserveOutsideMask: Boolean(snapshot.mask) };
+    const options = { signal, onProgress, clientBatch, cancelOnAbort: false, onJobCreated: onServerJobCreated, onJobArchived: onServerJobArchived, source: { route: "/image", label: "生图工作台" }, expectedUserId, idempotencyKey, preserveOutsideMask: Boolean(snapshot.mask) };
     const result = snapshot.references.length ? await requestEdit(snapshot.config, snapshot.text, snapshot.references, snapshot.mask, options) : await requestGeneration(snapshot.config, snapshot.text, options);
     const image = result[0];
     if (!image) throw new Error("接口没有返回图片");

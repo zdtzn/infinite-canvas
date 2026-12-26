@@ -23,6 +23,7 @@ import StorageManager from "./storage-manager";
 import { useAssetFolders } from "./use-asset-folders";
 import { AssetFolderManager } from "./components/asset-folder-manager";
 import { assetFolderOptions, mergeAssetFolders } from "../../../../shared/asset-folders";
+import type { LibraryState } from "@/components/assets/library-sync-state";
 import { AssetSyncStatus } from "@/components/assets/asset-sync-status";
 import { ASSET_SYNC_SUCCESS_EVENT, assetSaveMessage, pendingAssetUpserts, type AssetSyncSuccessDetail } from "@/stores/asset-sync-queue";
 
@@ -159,8 +160,17 @@ export default function AssetsPage() {
             clearTimeout(timer);
             timer = setTimeout(() => setRemoteRefresh(value => value + 1), 200);
         };
+        const reload = () => setRemoteRefresh((value) => value + 1);
+        const offline = () => setRemoteStatus("error");
         window.addEventListener(ASSET_SYNC_SUCCESS_EVENT, synced);
-        return () => { window.removeEventListener(ASSET_SYNC_SUCCESS_EVENT, synced); clearTimeout(timer); };
+        window.addEventListener("online", reload);
+        window.addEventListener("offline", offline);
+        return () => {
+            window.removeEventListener(ASSET_SYNC_SUCCESS_EVENT, synced);
+            window.removeEventListener("online", reload);
+            window.removeEventListener("offline", offline);
+            clearTimeout(timer);
+        };
     }, [userId]);
 
     useEffect(() => {
@@ -215,6 +225,8 @@ export default function AssetsPage() {
     }, [kindFilter, keyword, category, folderId, filterTags, page, pageSize, remoteRefresh, useRemoteLibrary, userId]);
 
     const serverLibraryReady = Boolean(useRemoteLibrary && remoteLibrary?.initialized);
+    const cloudState: LibraryState = remoteStatus === "error" ? (remoteLibrary ? "stale" : "error")
+        : remoteStatus === "loading" || !remoteLibrary ? "loading" : serverLibraryReady ? "ready" : "local";
     const remoteBlocked = useRemoteLibrary && !remoteLibrary;
     const displayedAssets = (remoteBlocked ? [] : serverLibraryReady ? remoteLibrary!.items : visibleAssets).filter(asset => !pendingIds.has(asset.id));
     const displayedTotal = remoteBlocked ? 0 : serverLibraryReady ? remoteLibrary!.total || 0 : filteredAssets.length;
@@ -456,7 +468,7 @@ export default function AssetsPage() {
     const renderAssetCard = (asset: Asset) => (
         <div key={asset.id} className="relative">
             <Checkbox aria-label={`选择${asset.title}`} className="absolute left-3 top-3 z-20 rounded bg-background/90 p-1" checked={selectedIds.includes(asset.id)} onChange={event => setSelectedIds(previous => event.target.checked ? [...previous, asset.id] : previous.filter(id => id !== asset.id))} />
-            <AssetScrollCard asset={asset} onOpen={() => setPreviewAsset(asset)} onEdit={() => openEdit(asset)} onCopy={copyAssetText} onDownload={downloadImage} onDelete={() => setDeletingAsset(asset)} />
+            <AssetScrollCard cloudState={cloudState} asset={asset} onOpen={() => setPreviewAsset(asset)} onEdit={() => openEdit(asset)} onCopy={copyAssetText} onDownload={downloadImage} onDelete={() => setDeletingAsset(asset)} />
         </div>
     );
 
@@ -521,7 +533,7 @@ export default function AssetsPage() {
                         </div>
                     </div>
 
-                    <AssetSyncStatus className="mt-4" />
+                    <AssetSyncStatus className="mt-4" library={cloudState} onReload={() => setRemoteRefresh((value) => value + 1)} />
                     <div className="mt-4 flex flex-wrap items-center gap-2" aria-label="素材文件夹">
                         <Select aria-label="筛选文件夹" className="min-w-44" loading={folderState.loading} value={folderId ?? "*"} onChange={value => { setFolderId(value === "*" ? undefined : value); setSelectedIds([]); setPage(1); }} options={[{ value: "*", label: "全部文件夹" }, { value: "", label: "未归档" }, ...folderOptions]} />
                         <AssetFolderManager key={userId} folders={folderState.folders} busy={folderState.busy} disabled={folderState.loading || Boolean(folderState.error)} onSave={async folders => { await folderState.save(folders); setFolderId(undefined); setSelectedIds([]); setMoveTarget(""); }} />
@@ -579,23 +591,12 @@ export default function AssetsPage() {
                         {displayedAssets.map(renderAssetCard)}
                     </div>
 
-                    {useRemoteLibrary && remoteStatus !== "ready" && (
-                        <div className="flex flex-col items-center gap-4 py-16 text-center text-sm text-[#c9c4b9]" role="status" aria-live="polite">
-                            <p>{remoteStatus === "loading" ? "正在更新云端藏卷…" : remoteLibrary ? "更新失败，已保留上次结果，请重试。" : "云端藏卷加载失败，请重试。"}</p>
-                            {remoteStatus === "error" && <Button onClick={() => setRemoteRefresh((value) => value + 1)}>重新加载</Button>}
-                        </div>
-                    )}
-                    {useRemoteLibrary && remoteStatus === "ready" && !serverLibraryReady && (
-                        <p className="text-sm text-[#c9c4b9]" role="status">
-                            云端素材库尚未就绪，当前展示本机素材。
-                        </p>
-                    )}
                     {!remoteBlocked &&
                         !pendingAssets.length &&
                         !displayedAssets.length &&
                         (displayedCount === 0 ? (
                             <div className="flex flex-col items-center justify-center gap-5 py-24 text-center">
-                                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span className="font-display text-sm tracking-[0.1em] text-[#8a8a96]">阁中尚无一卷,落笔即是开山之作</span>} />
+                                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span className="font-display text-sm tracking-[0.1em] text-[#8a8a96]">{useRemoteLibrary && !serverLibraryReady ? "本机暂无素材" : "阁中尚无一卷，落笔即是开山之作"}</span>} />
                                 <button
                                     type="button"
                                     onClick={openCreate}
@@ -777,7 +778,7 @@ export default function AssetsPage() {
 }
 
 /** 画轴卡片:封面 + hover 浮现操作层 + 落款条 */
-function AssetScrollCard({ asset, onOpen, onEdit, onCopy, onDownload, onDelete }: { asset: Asset; onOpen: () => void; onEdit: () => void; onCopy: (asset: Asset) => void; onDownload: (asset: Asset) => void; onDelete: () => void }) {
+function AssetScrollCard({ cloudState, asset, onOpen, onEdit, onCopy, onDownload, onDelete }: { cloudState: LibraryState; asset: Asset; onOpen: () => void; onEdit: () => void; onCopy: (asset: Asset) => void; onDownload: (asset: Asset) => void; onDelete: () => void }) {
     const cover = assetCardImageUrl(asset);
     const summary = assetSummary(asset);
     const actions: { key: string; label: string; icon: typeof Eye; run: () => void; danger?: boolean }[] = [
@@ -841,7 +842,7 @@ function AssetScrollCard({ asset, onOpen, onEdit, onCopy, onDownload, onDelete }
                     ))}
                 </div>
             </button>
-            <AssetSyncStatus assetId={asset.id} className="px-4 pb-4" />
+            <AssetSyncStatus library={cloudState} assetId={asset.id} className="px-4 pb-4" />
         </div>
     );
 }

@@ -116,3 +116,23 @@ describe("persisted video task polling (HTTP fully intercepted)", () => {
         expect(JSON.stringify(created)).not.toContain(channel.apiKey);
     });
 });
+
+test("an image model cannot be submitted to a video creation endpoint", async () => {
+    await expect(createVideoGenerationTask({ ...config, channels: [{ ...channel, models: [{ name: "video", capability: "image" }] }] }, "no charge")).rejects.toThrow(/视频模型/);
+    expect(requests).toHaveLength(0);
+});
+
+test("the station-only rejection marker is required even for 403 model errors", async () => {
+    const { VideoNotSubmittedError } = await import("../video-submission");
+    for (const [managed, marker] of [[true, true], [true, false], [false, true]]) {
+        respond = (req) => {
+            throw new AxiosError("Forbidden", "ERR_BAD_REQUEST", req, undefined, {
+                status: 403, statusText: "Forbidden", config: req,
+                headers: marker ? { "x-canvas-dispatch": "rejected" } : {},
+                data: { error: { message: "该模型未开放当前生成能力", code: "MODEL_NOT_AVAILABLE" } },
+            });
+        };
+        const error = await createVideoGenerationTask({ ...config, channels: [{ ...channel, credentialState: managed ? "saved" : undefined }] }, "test").catch((e) => e);
+        expect(error instanceof VideoNotSubmittedError).toBe(managed && marker);
+    }
+});

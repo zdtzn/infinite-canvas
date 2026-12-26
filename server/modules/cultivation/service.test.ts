@@ -21,6 +21,44 @@ afterEach(() => {
 });
 
 describe("cultivation quota and settlement", () => {
+  test("looks up one support code, persists only diagnostic facts, audits and caps one linked compensation", () => {
+    const { store, service } = setup();
+    try {
+      service.ensureUser("user", false);
+      service.grantRegistrationImages("user");
+      const jobId = "abcdef1234567890" + "1".repeat(48);
+      const input = { jobId, userId: "user", channelId: "channel", model: "gpt-image-1", count: 3, referenceCount: 0, hasMask: false, activeJobs: 0, allowPaidImages: true };
+      service.reserveGeneration(input);
+      const change = { expectedImageBalance: 3, imageBalance: 4, adjustmentId: randomUUID(), sourceJobId: jobId, reason: "核对原任务" };
+      expect(() => service.setImageBalance("admin", "user", change)).toThrow("补发");
+      expect(service.diagnoseGeneration("admin", jobId)).toMatchObject({ status: "reserved", paid: 3, refunded: 0 });
+      expect(() => service.diagnoseGeneration("admin", "DQ-abcdef12")).toThrow();
+      service.settleGeneration({ jobId, successCount: 2, failCount: 1, durationMs: 123 });
+      const legacy = service.diagnoseGeneration("admin", "DQ-ABCDEF1234567890");
+      expect(legacy).toMatchObject({ jobId, status: "settled", paid: 3, refunded: 1, success: 2, failed: 1 });
+      expect(legacy.outcome).toBeUndefined();
+      service.recordGenerationOutcome(jobId, { state: "succeeded", dispatch: { requestId: "r", received: 0, attempts: [{ field:"none", order:[], status:"accepted", at:1 }] } });
+      const record = service.diagnoseGeneration("admin", jobId);
+      expect(record.outcome?.dispatch?.attempts[0].status).toBe("accepted");
+      expect(service.listAuditLogs().items.filter((row: any) => row.action === "cultivation.job.diagnosis")).toHaveLength(3);
+      const grant = { ...change, expectedImageBalance: 4, imageBalance: 6 };
+      expect(() => service.setImageBalance("admin", "user", { ...grant, imageBalance: 7 })).toThrow("补发");
+      expect(() => service.setImageBalance("admin", "admin", { ...grant, expectedImageBalance: 0 })).toThrow();
+      service.setImageBalance("admin", "user", grant);
+      service.setImageBalance("admin", "user", grant);
+      expect(() => service.setImageBalance("admin", "user", { ...grant, sourceJobId: undefined })).toThrow("编号");
+      expect(() => service.setImageBalance("admin", "user", { ...grant, expectedImageBalance: 6, imageBalance: 7, adjustmentId: randomUUID() })).toThrow("补发");
+      expect(service.getWallet("user").balance).toBe(6);
+      expect(service.diagnoseGeneration("admin", jobId).compensation).toBe(2);
+      const next = { ...input, jobId: jobId.slice(0, -1) + "2" };
+      service.reserveGeneration(next);
+      service.refundGeneration(next.jobId, "退还");
+      expect(() => service.diagnoseGeneration("admin", "DQ-ABCDEF1234567890")).toThrow("完整");
+      expect(() => service.setImageBalance("admin", "user", { ...grant, expectedImageBalance: 6, imageBalance: 7, sourceJobId: next.jobId, adjustmentId: randomUUID() })).toThrow("补发");
+    } finally {
+      store.close();
+    }
+  });
   test("grants six registration images once and never replenishes them on restart or profile reads", () => {
     const { store, service, dataDir } = setup();
     service.ensureUser("user", false);

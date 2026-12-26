@@ -6,7 +6,7 @@ import { getGenerationCount } from "@/lib/canvas/canvas-generation-helpers";
 import { useCultivationProfile } from "@/features/cultivation/queries";
 import { imageCostPreview } from "@/features/cultivation/utils";
 import { ModelPicker } from "@/components/model-picker";
-import { defaultConfig, resolveModelForCapability, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import { defaultConfig, modelPreflight, resolveModelForCapability, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
@@ -32,6 +32,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const mode = node.metadata?.generationMode || "image";
     const config = buildNodeConfig(globalConfig, node, mode);
+    const issue = modelPreflight(config, config.model, mode);
     const { token } = antdTheme.useToken();
     const { data: profile } = useCultivationProfile();
     const cost = mode === "image" && profile ? imageCostPreview(profile, getGenerationCount(config.count)) : null;
@@ -50,7 +51,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
         <div className="flex h-full w-full cursor-move flex-col px-3 pb-3 pt-7 text-sm" style={{ color: theme.node.text }} onWheel={(event) => event.stopPropagation()}>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="shrink-0 text-sm font-semibold">生成配置</div>
-                {cost && <Link to="/wallet" className="nodrag text-xs hover:underline" onPointerDown={(event) => event.stopPropagation()}
+                {issue ? <span className="max-w-[68%] truncate text-xs" style={{ color: token.colorWarningText }} title={issue}>{issue}</span> : cost && <Link to="/wallet" className="nodrag text-xs hover:underline" onPointerDown={(event) => event.stopPropagation()}
                     style={{ color: cost.insufficient ? token.colorWarningText : theme.node.label }} title="查看可用额度及结算说明，未生成部分按结算返还">
                     {cost.insufficient ? "余额不足 · " : ""}{cost.label}
                 </Link>}
@@ -165,7 +166,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                 type="primary"
                 className="imperial-generate-button mt-auto !h-9 !w-full !cursor-pointer !rounded-lg"
                 danger={isRunning}
-                disabled={!isRunning && (!canGenerate || cost?.insufficient)}
+                disabled={!isRunning && (!canGenerate || Boolean(issue) || cost?.insufficient)}
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={() => {
                     if (isRunning) {

@@ -34,7 +34,15 @@ try {
     const entryPath = join(dataDir, "fixture-server.ts");
     await Bun.write(entryPath, `
 import { appendFileSync, readFileSync } from "node:fs";
+import { spyOn } from "bun:test";
+import * as dns from "node:dns/promises";
 import { JobQueue } from ${JSON.stringify(pathToFileURL(resolve(import.meta.dir, "../server/lib/job-queue.ts")).href)};
+// The entire provider is synthetic, including DNS. Local proxy DNS can return
+// private addresses and otherwise fail before the fixture fetch is reached.
+spyOn(dns, "lookup").mockImplementation(async (host) => {
+    if (!["api.sadai.top", "images.example.com"].includes(host)) throw new Error("Unexpected DNS fixture host");
+    return [{ address: "93.184.216.34", family: 4 }];
+});
 const changed = JobQueue.prototype.changed;
 JobQueue.prototype.changed = async function(job) {
     if (job.status === "running" && job.input.prompt === "fixture-storage-failure") throw new Error("Fixture running persistence failure");
@@ -167,7 +175,10 @@ await import(${JSON.stringify(pathToFileURL(resolve(import.meta.dir, "../server/
     console.log("PASS: running-state persistence failure refunds immediately before any provider call");
 
     await Bun.write(modePath, "submit404");
-    assert.equal((await finished((await create("missing-endpoint")).id)).status, "succeeded");
+    const fallback = await finished((await create("missing-endpoint")).id);
+    assert.equal(fallback.status, "succeeded");
+    const fallbackTrace = cultivation.diagnoseGeneration("admin", fallback.id).outcome?.dispatch;
+    assert.deepEqual(fallbackTrace?.attempts.map((item) => [item.field, item.status]), [["none", "rejected"], ["none", "accepted"]]);
     assert.equal(submits(), 4);
     assert.equal(syncs(), 1);
     assert.equal(cultivation.getWallet("member").balance, 2);
@@ -217,6 +228,11 @@ await import(${JSON.stringify(pathToFileURL(resolve(import.meta.dir, "../server/
     assert.equal(calls().filter(item => item.method === "POST" && item.path === "/v1/images/edit-tasks").length, 2);
     assert.equal(submits(), 4);
     assert.equal(cultivation.getWallet("member").balance, 0);
+    const multiTrace = cultivation.diagnoseGeneration("admin", multiEdit.id).outcome?.dispatch;
+    assert.equal(multiTrace?.loaded, 3);
+    assert.deepEqual(multiTrace?.attempts.map((item) => [item.field, item.order, item.status]), [["images", [1, 2, 3], "accepted"]]);
+    assert.equal(multiTrace?.selected, undefined);
+    assert.doesNotMatch(JSON.stringify(multiTrace), /data:image|fixture-reference|fixture-key|https:/);
     console.log("PASS: multi-reference preview appears before completion, survives restart and settles the same task once");
 } finally {
     child?.kill("SIGKILL");

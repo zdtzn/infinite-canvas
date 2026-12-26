@@ -289,8 +289,24 @@ function isAiConfigReady(config: AiConfig, model: string) {
     return Boolean(match && match.channel.baseUrl.trim() && (match.channel.credentialState === "saved" || match.channel.apiKey.trim()));
 }
 
-export function assertModelAvailable(config: AiConfig, model: string) {
+const capabilityTitles: Record<ModelCapability, string> = { image: "图像", video: "视频", text: "文本", audio: "音频" };
+
+export function modelPreflight(config: AiConfig, model: string, capability: ModelCapability) {
+    const title = capabilityTitles[capability];
+    if (!modelMatchesCapability(config, model, capability)) {
+        return selectableModelsByCapability(config, capability).length
+            ? `当前${title}模型不可用，请重新选择${title}模型`
+            : `未配置${title}模型，暂时无法生成`;
+    }
+    return isAiConfigReady(config, model) ? null : `${title}模型的渠道地址或凭据尚未配置`;
+}
+
+export function assertModelAvailable(config: AiConfig, model: string, capability?: ModelCapability) {
     if (!findChannelModel(config, model)) throw new Error("所选模型或原渠道已不可用，请重新选择模型或恢复原渠道");
+    if (capability) {
+        const issue = modelPreflight(config, model, capability);
+        if (issue) throw new Error(issue);
+    }
 }
 
 export const useConfigStore = create<ConfigStore>()(

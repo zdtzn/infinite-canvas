@@ -1,4 +1,5 @@
 import axios from "axios";
+import { prepareReferences } from "../image-preparation";
 
 import { assertModelAvailable, defaultConfig, normalizeImageSizeSelection, resolveModelRequestConfig, resolveModelScript, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
 import { normalizePluginImages, runModelPlugin } from "./model-plugin";
@@ -119,6 +120,7 @@ type GeminiPayload = {
 };
 type GeminiStreamState = { buffer: string; text: string; toolCalls: ResponseToolCall[]; error?: string };
 export type RequestOptions = {
+    clientBatch?: { batchId: string; slot: number; slots: number };
     onProgress?: (progress: ServerJobProgress) => void;
     signal?: AbortSignal;
     /** The workbench confirms cancellation itself so a failed DELETE does not discard a running task. */
@@ -696,7 +698,7 @@ function parseGeminiImagePayload(payload: GeminiPayload) {
 
 function resolveImageRequestContext(config: AiConfig, referenceCount: number) {
     const selectedModel = config.imageModel || config.model;
-    assertModelAvailable(config, selectedModel);
+    assertModelAvailable(config, selectedModel, "image");
     const resolved = resolveImageModelSettings(config, selectedModel);
     const requestConfig = resolveModelRequestConfig(resolved.config, selectedModel);
     const count = Number(resolved.config.count);
@@ -896,7 +898,7 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
 }
 
 export async function requestImageQuestion(config: AiConfig, messages: AiTextMessage[], onDelta: (text: string) => void, options?: RequestOptions) {
-    assertModelAvailable(config, config.model || config.textModel);
+    assertModelAvailable(config, config.model || config.textModel, "text");
     const requestConfig = resolveModelRequestConfig(config, config.model || config.textModel);
     const script = resolveModelScript(config, config.model || config.textModel);
     if (script) {
@@ -989,7 +991,7 @@ async function requestServerImageJob(
     const size = normalizeImageSizeSelection(requestConfig.size);
     validateImageRequest(capabilities, { resolution, imageQuality: imageQuality || "auto", imageOutputFormat: imageOutputFormat || "auto", size, background: requestConfig.background || "", referenceCount: references.length, count });
     const preferOptimizedReferences = !mask && normalizeResolution(resolution) === "low" && requestConfig.apiFormat === "openai" && isUuAsyncGptImageModel(requestConfig.baseUrl, requestConfig.model);
-    const referenceData = await Promise.all(references.map((reference) => serverImageReferenceInput(reference, preferOptimizedReferences) || imageToDataUrl(reference, expectedUserId)));
+    const referenceData = await prepareReferences(references, async (reference) => serverImageReferenceInput(reference, preferOptimizedReferences) || imageToDataUrl(reference, expectedUserId));
     const maskData = mask ? serverImageReferenceInput(mask) || (await imageToDataUrl(mask, expectedUserId)) : undefined;
     options?.signal?.throwIfAborted();
     const receipt = await options?.getCanvasReceipt?.();
@@ -1008,6 +1010,7 @@ async function requestServerImageJob(
             size,
             background: normalizeBackground(requestConfig.background),
             references: referenceData,
+            clientReport: { ...options?.clientBatch, selected: references.length, prepared: referenceData.length },
             mask: maskData,
             preserveOutsideMask: options?.preserveOutsideMask ? true : undefined,
             source: options?.source,

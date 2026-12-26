@@ -373,3 +373,18 @@ test("a server tombstone encountered on resume prevents further provider polling
     expect(f.polls).toEqual([]);
     expect(f.creates).toEqual([]);
 });
+
+test("only an explicit pre-dispatch rejection is safe to classify as failed", async () => {
+    const { VideoNotSubmittedError } = await import("./video-submission");
+    for (const error of [new VideoNotSubmittedError("视频模型未开放"), Object.assign(new Error("403"), { status: 403 })]) {
+        const f = fixture();
+        f.create(async () => { throw error; });
+        await f.runtime.prepare("account-a");
+        const id = f.runtime.enqueue(snapshot());
+        const rejected = error instanceof VideoNotSubmittedError;
+        await until(() => f.log(id).phase === (rejected ? "failed" : "unknown"));
+        expect(f.log(id).error?.includes("可能重复计费")).toBe(!rejected);
+        expect(f.creates.length).toBe(1);
+        expect(f.polls.length).toBe(0);
+    }
+});
