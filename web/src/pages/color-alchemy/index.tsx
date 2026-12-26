@@ -1,8 +1,10 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { App, ConfigProvider, Drawer, Modal, Segmented, Slider, theme as antdTheme } from "antd";
-import { Columns2, Download, ImagePlus, Images, Layers3, Save, SlidersHorizontal, X } from "lucide-react";
+import { App, ConfigProvider, Drawer, Modal, Segmented, Slider } from "antd";
+import { Download, ImagePlus, Images, Palette, Save, SlidersHorizontal, X } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 
+import { canvasTransferWidth, transferPlacement } from "@/lib/canvas/transfer-placement";
+import { useCanvasSidePanelStore } from "@/stores/use-canvas-side-panel-store";
 import { fitNodeSize } from "@/lib/canvas/canvas-node-size";
 import { createCanvasNode, imageMetadata } from "@/lib/canvas/canvas-node-factory";
 import { uploadImage } from "@/services/image-storage";
@@ -12,25 +14,30 @@ import { assetSaveMessage } from "@/stores/asset-sync-queue";
 import { useUserStore } from "@/stores/use-user-store";
 import { CanvasNodeType } from "@/types/canvas";
 import { PUBLIC_MODE } from "@/constant/runtime-config";
-import { ColorControlPanel } from "@/features/color-alchemy/color-control-panel";
+import { ColorControlPanel, EffectStrength } from "@/features/color-alchemy/color-control-panel";
 import { ColorAlchemyToolbar } from "@/features/color-alchemy/color-alchemy-toolbar";
 import { ColorPreviewStage } from "@/features/color-alchemy/color-preview-stage";
-import { ColorSourcePanel, type ColorSourcePanelTab } from "@/features/color-alchemy/color-source-panel";
+import { ColorSourcePanel } from "@/features/color-alchemy/color-source-panel";
 import { deriveBorrowedColorSettings, recommendColorSettings } from "@/features/color-alchemy/color-engine";
 import { commitColorSettingsDraft, resolveColorSettingsDraft, updateColorSettingsDraft, type ColorSettingsDraft } from "@/features/color-alchemy/color-settings-draft";
 import { applyColorPreset } from "@/features/color-alchemy/presets";
 import { analyzeColorSource, colorExportExtension, renderColorBlob, type ColorRenderOptions } from "@/features/color-alchemy/renderer";
 import { colorSettingsEqual, normalizeColorSettings } from "@/features/color-alchemy/settings";
-import { prepareColorAlchemyForUser, useColorAlchemyStore } from "@/features/color-alchemy/use-color-alchemy-store";
+import { MAX_DOCUMENTS, prepareColorAlchemyForUser, useColorAlchemyStore } from "@/features/color-alchemy/use-color-alchemy-store";
 import type { AnalyzedColor, ColorAlchemySource, ColorExportFormat, ColorPreset, ColorSettings } from "@/features/color-alchemy/types";
 import { deleteColorAlchemyDocument, fetchColorAlchemyDocuments, saveColorAlchemyDocument, type ColorAlchemyDocumentTombstone } from "@/services/color-alchemy-api";
 import { lazyRoute } from "@/lib/lazy-route";
 import { userFacingErrorMessage } from "@/lib/friendly-error";
 import { readCreativeImageTransfer } from "@/lib/creative-image-transfer";
+import { PresetRibbon } from "@/features/color-alchemy/preset-ribbon";
+import { FilmLutLibrary } from "@/features/color-alchemy/film-lut-library";
+import type { PreviewStats } from "@/features/color-alchemy/preview-sample";
+import { parseColorSettings, readSettingsClipboard, saveSettingsClipboard } from "./recipe-storage";
+import { RecipeBook } from "./recipe-book";
+import { ColorWelcome, riverSource } from "./welcome";
 import { createColorOperationLifetime } from "./operation-lifetime";
 import "@/features/color-alchemy/color-alchemy.css";
 
-const SETTINGS_CLIPBOARD_KEY = "infinite-canvas:color-alchemy:clipboard";
 const ColorSourceDialog = lazyRoute(() => import("@/features/color-alchemy/color-source-dialog").then(({ ColorSourceDialog: Component }) => ({ default: Component })));
 
 export default function ColorAlchemyPage() {
@@ -53,12 +60,15 @@ export default function ColorAlchemyPage() {
     const redo = useColorAlchemyStore((state) => state.redo);
     const reset = useColorAlchemyStore((state) => state.reset);
     const addAsset = useAssetStore((state) => state.addAsset);
-    const [sourceDialog, setSourceDialog] = useState<"assets" | "canvas" | null>(null);
-    const [mobilePanel, setMobilePanel] = useState<"sources" | "controls" | null>(null);
-    const [sourcePanelTab, setSourcePanelTab] = useState<ColorSourcePanelTab>("sources");
+    const [sourceDialog, setSourceDialog] = useState<"assets" | "canvas" | "reference" | null>(null);
+    const [drawer, setDrawer] = useState<"sources" | "film" | "recipes" | null>(null);
+    const [mobilePanel, setMobilePanel] = useState<"styles" | "controls" | null>("styles");
+    const [welcome, setWelcome] = useState(false);
+    const [focused, setFocused] = useState(false);
+    const [sample, setSample] = useState<ImageData | null>(null);
+    const [stats, setStats] = useState<PreviewStats>(null);
     const [previewMode, setPreviewMode] = useState<"adjusted" | "original" | "split">("adjusted");
     const originalPinned = previewMode === "original";
-    const [sourcesVisible, setSourcesVisible] = useState(true);
     const [originalHeld, setOriginalHeld] = useState(false);
     const [uploading, setUploading] = useState(false);
     const [referenceLoading, setReferenceLoading] = useState(false);
@@ -74,7 +84,8 @@ export default function ColorAlchemyPage() {
     const [cloudReadyUserId, setCloudReadyUserId] = useState("");
     const [syncTick, setSyncTick] = useState(0);
     const [settingsDraft, setSettingsDraft] = useState<ColorSettingsDraft>(null);
-    const desktopLayout = useDesktopColorLayout();
+    const desktopLayout = useMediaMatch("(min-width: 1024px)");
+    const reduceMotion = useMediaMatch("(prefers-reduced-motion: reduce)");
     const uploadInputRef = useRef<HTMLInputElement>(null);
     const syncedVersionsRef = useRef(new Map<string, string>());
     const syncTasksRef = useRef(new Map<string, Promise<void>>());
@@ -89,26 +100,33 @@ export default function ColorAlchemyPage() {
     const captureOperation = () => operationLifetimeRef.current?.capture(userId, () => !PUBLIC_MODE || useColorAlchemyStore.getState().ownerUserId === userId);
 
     useEffect(() => {
-        const lifetime = createColorOperationLifetime({
-            getOwner: () => useUserStore.getState().user?.id || "",
-            subscribe: (onChange) => useUserStore.subscribe(onChange),
-        }, () => {
-            // This also runs for A -> B -> A transitions batched by React.
-            setUploading(false);
-            setReferenceLoading(false);
-            setSaving(false);
-            setReturning(false);
-            setExporting(false);
-            setExportProgress(0);
-            setCloudReadyUserId("");
-            syncedVersionsRef.current.clear();
-            syncTasksRef.current.clear();
-            deletedDocumentIdsRef.current.clear();
-            syncRetryAfterRef.current.clear();
-            for (const timer of syncRetryTimersRef.current.values()) window.clearTimeout(timer);
-            syncRetryTimersRef.current.clear();
-            setSyncTick((value) => value + 1);
-        });
+        const lifetime = createColorOperationLifetime(
+            {
+                getOwner: () => useUserStore.getState().user?.id || "",
+                subscribe: (onChange) => useUserStore.subscribe(onChange),
+            },
+            () => {
+                // This also runs for A -> B -> A transitions batched by React.
+                setUploading(false);
+                setSourceDialog(null);
+                setDrawer(null);
+                setWelcome(false);
+                setExportOpen(false);
+                setReferenceLoading(false);
+                setSaving(false);
+                setReturning(false);
+                setExporting(false);
+                setExportProgress(0);
+                setCloudReadyUserId("");
+                syncedVersionsRef.current.clear();
+                syncTasksRef.current.clear();
+                deletedDocumentIdsRef.current.clear();
+                syncRetryAfterRef.current.clear();
+                for (const timer of syncRetryTimersRef.current.values()) window.clearTimeout(timer);
+                syncRetryTimersRef.current.clear();
+                setSyncTick((value) => value + 1);
+            },
+        );
         operationLifetimeRef.current = lifetime;
         return () => {
             lifetime.dispose();
@@ -128,7 +146,7 @@ export default function ColorAlchemyPage() {
             return;
         }
         consumedImageTransferRef.current = transfer.id;
-        openSource({
+        const id = openSource({
             key: transfer.storageKey || `image-workbench:${transfer.id}`,
             title: transfer.title,
             url: transfer.dataUrl,
@@ -137,7 +155,11 @@ export default function ColorAlchemyPage() {
             height: transfer.height,
             mimeType: transfer.mimeType,
         });
-        message.success("已将丹青台图片载入灵彩");
+        if (id) message.success("已将丹青台图片载入灵彩");
+        else {
+            setDrawer("sources");
+            message.warning("草稿已满，未导入图片。请先清理草稿，再从丹青台发送。");
+        }
         navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
     }, [hydrated, location.pathname, location.search, location.state, message, navigate, openSource, userId]);
 
@@ -247,15 +269,29 @@ export default function ColorAlchemyPage() {
     }, [document?.id, document?.source.key]);
 
     useEffect(() => {
-        setSourcePanelTab("sources");
+        setWelcome(false);
+        setFocused(false);
+        setDrawer(null);
+        setSample(null);
+        setStats(null);
+        setMobilePanel("styles");
     }, [document?.id]);
 
+    const modalOpen = !!sourceDialog || !!drawer || exportOpen;
     useEffect(() => {
-        if (!document) return;
+        if (!document || welcome || modalOpen) {
+            setOriginalHeld(false);
+            return;
+        }
         const handleKeyDown = (event: KeyboardEvent) => {
             const target = event.target;
-            const editing = target instanceof HTMLElement && Boolean(target.closest("input, textarea, button, select, [role='slider'], [contenteditable='true'], .ant-modal, .ant-drawer"));
-            if (editing) return;
+            if (event.defaultPrevented || event.isComposing || window.document.querySelector(".ant-modal-confirm")) return;
+            if (target instanceof HTMLElement && target.closest("input, textarea, select, [role='slider'], [contenteditable='true'], .ant-modal, .ant-drawer, .ant-dropdown")) return;
+            if (event.key === "Escape") setFocused(false);
+            if (event.key.toLowerCase() === "f" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat) {
+                event.preventDefault();
+                setFocused((value) => !value);
+            }
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
                 event.preventDefault();
                 discardSettingsDraft();
@@ -264,7 +300,7 @@ export default function ColorAlchemyPage() {
                 if (originalPinned) setPreviewMode("adjusted");
                 return;
             }
-            if (event.code !== "Space") return;
+            if (event.code !== "Space" || (target instanceof HTMLElement && target.closest("button, a"))) return;
             event.preventDefault();
             setOriginalHeld(true);
         };
@@ -280,9 +316,10 @@ export default function ColorAlchemyPage() {
             window.removeEventListener("keyup", handleKeyUp);
             window.removeEventListener("blur", releaseOriginal);
         };
-    }, [document, originalPinned, redo, undo]);
+    }, [document, originalPinned, redo, undo, modalOpen, welcome]);
 
     const importFile = async (file: File) => {
+        if (uploading) return;
         if (!file.type.startsWith("image/")) return message.warning("请选择图片文件");
         const operation = captureOperation();
         if (!operation) return;
@@ -294,7 +331,11 @@ export default function ColorAlchemyPage() {
                 URL.revokeObjectURL(previewUrl);
                 return;
             }
-            openSource({ key: image.storageKey, title: stripExtension(file.name) || "灵彩图片", url: image.url, storageKey: image.storageKey, width: image.width, height: image.height, mimeType: image.mimeType });
+            const id = openSource({ key: image.storageKey, title: stripExtension(file.name) || "灵彩图片", url: image.url, storageKey: image.storageKey, width: image.width, height: image.height, mimeType: image.mimeType });
+            if (!id) {
+                URL.revokeObjectURL(previewUrl);
+                hasSpace();
+            }
         } catch (error) {
             URL.revokeObjectURL(previewUrl);
             if (operation.isCurrent()) message.error(userFacingErrorMessage(error, "图片暂时未能添加，请重试"));
@@ -302,6 +343,34 @@ export default function ColorAlchemyPage() {
             if (operation.isCurrent()) setUploading(false);
         }
     };
+
+    const hasSpace = () => {
+        if (useColorAlchemyStore.getState().documents.length < MAX_DOCUMENTS) return true;
+        setWelcome(false);
+        setDrawer("sources");
+        message.warning(`草稿已满，请先清理至 ${MAX_DOCUMENTS} 份以下，再添加图片。`);
+        return false;
+    };
+
+    const upload = () => {
+        if (!uploading && hasSpace()) uploadInputRef.current?.click();
+    };
+    const selectSource = (source: ColorAlchemySource) => {
+        if (!uploading && hasSpace()) openSource(source);
+    };
+
+    useEffect(() => {
+        const paste = (event: ClipboardEvent) => {
+            if (modalOpen || uploading || event.defaultPrevented || window.document.querySelector(".ant-modal-confirm")) return;
+            if (event.target instanceof HTMLElement && event.target.closest("input,textarea,[contenteditable='true'],.ant-modal")) return;
+            const file = Array.from(event.clipboardData?.files || []).find((item) => item.type.startsWith("image/"));
+            if (!file) return;
+            event.preventDefault();
+            if (hasSpace()) void importFile(file);
+        };
+        window.addEventListener("paste", paste);
+        return () => window.removeEventListener("paste", paste);
+    }, [userId, modalOpen, uploading]);
 
     const applySettings = (settings: ColorSettings) => {
         if (!document) return;
@@ -334,13 +403,11 @@ export default function ColorAlchemyPage() {
     const applyPreset = (preset: ColorPreset) => {
         if (!document) return;
         applyCommittedSettings(applyColorPreset(preset, 100));
-        message.success(`已应用色彩秘卷：${preset.name}`);
     };
 
     const applyLut = (lutFile: string | null) => {
         if (!document) return;
         applyCommittedSettings(normalizeColorSettings({ ...(workingSettings || document.settings), lutId: lutFile, lutIntensity: 100, preset: null }));
-        message.success(lutFile ? "胶片滤镜已应用" : "胶片滤镜已清除");
     };
 
     const applyAiRecommendation = () => {
@@ -379,9 +446,30 @@ export default function ColorAlchemyPage() {
         }
     };
 
-    const borrowColors = () => {
+    const selectReference = async (source: ColorAlchemySource) => {
+        if (!document || referenceLoading) return;
+        if (PUBLIC_MODE && document.source.storageKey && !source.storageKey) {
+            message.warning("这张图还没有可同步的原图，请先下载再作为参考图上传。");
+            return;
+        }
+        const operation = captureOperation();
+        if (!operation) return;
+        setReferenceLoading(true);
+        try {
+            const analysis = await analyzeColorSource(source, { signal: operation.signal, expectedUserId: operation.ownerId });
+            if (!operation.isCurrent() || useColorAlchemyStore.getState().activeDocumentId !== document.id) return;
+            const { key, url, title, storageKey, width, height, mimeType } = source;
+            setReference(document.id, { key, url, title, storageKey, width, height, mimeType, analysis });
+        } catch (error) {
+            if (operation.isCurrent()) message.error(userFacingErrorMessage(error, "读取失败，请重新选择参考图"));
+        } finally {
+            if (operation.isCurrent()) setReferenceLoading(false);
+        }
+    };
+
+    const borrowColors = (strength: number) => {
         if (!document?.analysis || !document.reference?.analysis) return;
-        applyCommittedSettings(deriveBorrowedColorSettings(document.analysis, document.reference.analysis, workingSettings || document.settings));
+        applyCommittedSettings(deriveBorrowedColorSettings(document.analysis, document.reference.analysis, workingSettings || document.settings, strength));
         message.success("已借取参考图的色彩关系，主体与构图保持不变");
     };
 
@@ -432,7 +520,13 @@ export default function ColorAlchemyPage() {
         setExporting(true);
         setExportProgress(0);
         try {
-            const { blob } = await createRenderedImage(exportFormat, exportQuality / 100, false, { signal: controller.signal, expectedUserId: operation.ownerId, onProgress: ({ progress }) => { if (operation.isCurrent()) setExportProgress(progress); } });
+            const { blob } = await createRenderedImage(exportFormat, exportQuality / 100, false, {
+                signal: controller.signal,
+                expectedUserId: operation.ownerId,
+                onProgress: ({ progress }) => {
+                    if (operation.isCurrent()) setExportProgress(progress);
+                },
+            });
             const { saveAs } = await import("file-saver");
             if (!operation.isCurrent()) return;
             controller.signal.throwIfAborted();
@@ -469,16 +563,18 @@ export default function ColorAlchemyPage() {
             if (!latestProject) throw new Error("原画布已不存在");
             const sourceNode = latestProject.nodes.find((node) => node.id === document.source.origin?.nodeId);
             const size = fitNodeSize(image.width, image.height, 640, 640);
-            const baseNode = createCanvasNode(CanvasNodeType.Image, { x: 0, y: 0 }, imageMetadata(image));
+            const view = { width: canvasTransferWidth(window.innerWidth, useCanvasSidePanelStore.getState()), height: window.innerHeight };
+            const placement = transferPlacement(view, latestProject.viewport, latestProject.nodes, size, sourceNode);
+            const baseNode = createCanvasNode(CanvasNodeType.Image, placement.position, imageMetadata(image));
             const nextNode = {
                 ...baseNode,
                 title: `${document.source.title} · 灵彩`,
                 width: size.width,
                 height: size.height,
-                position: sourceNode ? { x: sourceNode.position.x + sourceNode.width + 56, y: sourceNode.position.y } : { x: 120, y: 120 },
+                position: placement.position,
                 metadata: { ...baseNode.metadata, colorSettings: workingSettings || document.settings, colorAlchemySourceKey: document.source.key },
             };
-            useCanvasStore.getState().updateProject(latestProject.id, { nodes: [...latestProject.nodes, nextNode] });
+            useCanvasStore.getState().updateProject(latestProject.id, { nodes: [...latestProject.nodes, nextNode], viewport: placement.viewport });
             message.success(compressed ? "已压缩并生成新的灵彩节点，原图保持不变" : "已生成新的灵彩节点，原图保持不变");
             navigate(document.source.origin.route || `/canvas/${project.id}`);
         } catch (error) {
@@ -493,10 +589,10 @@ export default function ColorAlchemyPage() {
         if (!operation) return;
         const discarded = documents.find((item) => item.id === id);
         if (!discarded) return;
-        deletedDocumentIdsRef.current.set(id, new Date().toISOString());
         removeDocument(id);
+        if (!PUBLIC_MODE || !userId || !discarded.source.storageKey) return;
+        deletedDocumentIdsRef.current.set(id, new Date().toISOString());
         syncedVersionsRef.current.delete(id);
-        if (!PUBLIC_MODE || !userId) return;
         try {
             await syncTasksRef.current.get(id);
             if (!operation.isCurrent()) return;
@@ -511,12 +607,40 @@ export default function ColorAlchemyPage() {
         }
     };
 
+    const confirmRemove = (id: string) => {
+        const item = documents.find((draft) => draft.id === id);
+        const operation = captureOperation();
+        if (!item || !operation) return;
+        const scope = PUBLIC_MODE && item.source.storageKey ? "本机和云端" : "本机";
+        modal.confirm({
+            title: "删除这份调色草稿？",
+            content: `将删除${scope}的「${item.source.title}」草稿和调整记录。原图和已保存的作品不受影响。`,
+            okText: "删除草稿",
+            cancelText: "取消",
+            okButtonProps: { danger: true },
+            onOk: () => {
+                if (operation.isCurrent()) return discardDocument(id);
+            },
+        });
+    };
+
     const copySettings = async () => {
-        if (!document) return;
+        const operation = captureOperation();
+        if (!document || !operation) return;
         const value = JSON.stringify(workingSettings || document.settings);
-        window.localStorage.setItem(SETTINGS_CLIPBOARD_KEY, value);
-        await navigator.clipboard?.writeText(value).catch(() => undefined);
-        message.success("调色参数已复制");
+        const native = navigator.clipboard?.writeText(value).then(
+            () => true,
+            () => false,
+        );
+        const local = saveSettingsClipboard(operation.ownerId, value).then(
+            () => true,
+            () => false,
+        );
+        const [copied, stored] = await Promise.all([native, local]);
+        if (!operation.isCurrent()) return;
+        if (copied) message.success("调色参数已复制");
+        else if (stored) message.info("已暂存到本机，可在灵彩内粘贴参数");
+        else message.warning("复制失败，请检查浏览器权限");
     };
 
     const pasteSettings = async () => {
@@ -526,48 +650,89 @@ export default function ColorAlchemyPage() {
         try {
             const clipboard = await navigator.clipboard?.readText().catch(() => "");
             if (!operation.isCurrent()) return;
-            const value = clipboard || window.localStorage.getItem(SETTINGS_CLIPBOARD_KEY) || "";
-            applyCommittedSettings(normalizeColorSettings(JSON.parse(value)));
+            const value = clipboard || (await readSettingsClipboard(operation.ownerId));
+            if (!operation.isCurrent() || useColorAlchemyStore.getState().activeDocumentId !== document.id) return;
+            applyCommittedSettings(parseColorSettings(value || ""));
             message.success("调色参数已粘贴");
         } catch {
             if (operation.isCurrent()) message.warning("剪贴板里没有可用的调色参数");
         }
     };
 
-    if (!hydrated) return <div className="grid h-full place-items-center bg-[#101214] text-sm text-white/55">正在开启灵彩空间…</div>;
+    if (!hydrated) return <div className="grid h-full place-items-center text-sm">正在开启灵彩…</div>;
 
+    const openLibrary = (kind: "assets" | "canvas") => {
+        if (!hasSpace()) return;
+        setDrawer(null);
+        setSourceDialog(kind);
+    };
+    const size = document?.source.width && document.source.height ? `${document.source.width} × ${document.source.height}` : undefined;
+    const togglePanel = (panel: "styles" | "controls") => {
+        setFocused(false);
+        setMobilePanel((current) => (!focused && current === panel ? null : panel));
+    };
+    const editor = document && !welcome;
+    const canDrop = !uploading && !modalOpen;
     return (
-        <ConfigProvider theme={{ algorithm: antdTheme.darkAlgorithm, token: { colorPrimary: "#d7b46a", borderRadius: 6, colorBgElevated: "#1b1d20", colorBorder: "rgba(255,255,255,.12)" } }}>
-            <main className="color-alchemy-shell h-full min-h-0">
+        <ConfigProvider theme={{ token: { borderRadius: 8, motion: !reduceMotion } }}>
+            <main
+                className="color-alchemy-shell"
+                onDragOver={(event) => {
+                    if (!event.dataTransfer.types.includes("Files")) return;
+                    event.preventDefault();
+                    if (canDrop) setDragActive(true);
+                }}
+                onDragLeave={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragActive(false);
+                }}
+                onDrop={(event) => {
+                    event.preventDefault();
+                    setDragActive(false);
+                    const file = event.dataTransfer.files[0];
+                    if (canDrop && file && hasSpace()) void importFile(file);
+                }}
+            >
                 <input
                     ref={uploadInputRef}
                     type="file"
                     accept="image/*"
-                    className="hidden"
+                    hidden
+                    aria-label="选择本地调色图片"
                     onChange={(event) => {
                         const file = event.target.files?.[0];
-                        if (file) void importFile(file);
+                        if (file && hasSpace()) void importFile(file);
                         event.currentTarget.value = "";
                     }}
                 />
-                {document ? (
-                    <div className="relative flex h-full min-h-0 flex-col">
+                {dragActive && (
+                    <div className="lc-drop-overlay">
+                        <ImagePlus size={32} />
+                        松开以新建调色草稿
+                    </div>
+                )}
+                {editor && document && workingDocument ? (
+                    <div className="lc-editor" data-focus={focused} data-panel={mobilePanel || "none"}>
                         <ColorAlchemyToolbar
                             title={document.source.title}
+                            size={document.source.key === riverSource.key ? `${size} · 样片，仅本机` : size}
+                            count={documents.length}
                             canReturn={Boolean(document.source.origin?.projectId)}
                             returning={returning}
                             canUndo={canUndo}
                             canRedo={canRedo}
                             originalPinned={originalPinned}
                             saving={saving}
+                            uploading={uploading}
                             onReturn={() => void returnToCanvas()}
                             onUndo={() => {
                                 discardSettingsDraft();
                                 undo(document.id);
+                                if (originalPinned) setPreviewMode("adjusted");
                             }}
                             onRedo={() => {
                                 discardSettingsDraft();
                                 redo(document.id);
+                                if (originalPinned) setPreviewMode("adjusted");
                             }}
                             onToggleOriginal={() => setPreviewMode((value) => (value === "original" ? "adjusted" : "original"))}
                             onReset={() => {
@@ -579,148 +744,162 @@ export default function ColorAlchemyPage() {
                             onPaste={() => void pasteSettings()}
                             onSave={() => void saveToAssets()}
                             onExport={() => setExportOpen(true)}
-                            onOpenSources={() => (desktopLayout ? setSourcesVisible((value) => !value) : setMobilePanel("sources"))}
+                            onOpenSources={() => setDrawer("sources")}
+                            onAdd={() => {
+                                if (hasSpace()) setWelcome(true);
+                            }}
+                            onRecipe={() => setDrawer("recipes")}
+                            onRemove={() => confirmRemove(document.id)}
                         />
-
-                        <div
-                            className={`color-workspace grid min-h-0 flex-1 grid-cols-1 pb-[58px] lg:pb-0 ${sourcesVisible ? "lg:grid-cols-[200px_minmax(0,1fr)_340px] xl:grid-cols-[220px_minmax(0,1fr)_360px]" : "lg:grid-cols-[minmax(0,1fr)_360px]"} ${!desktopLayout && mobilePanel === "controls" ? "grid-rows-[minmax(0,1fr)_minmax(0,1fr)]" : ""}`}
-                        >
-                            {desktopLayout && sourcesVisible ? (
-                                <div className="min-h-0">
-                                    <ColorSourcePanel
-                                        document={workingDocument || document}
-                                        documents={documents}
-                                        onSelectDocument={selectDocument}
-                                        onUpload={() => uploadInputRef.current?.click()}
-                                        onOpenAssets={() => setSourceDialog("assets")}
-                                        onOpenCanvas={() => setSourceDialog("canvas")}
-                                        onSelectSource={openSource}
-                                        onApplyPreset={applyPreset}
-                                        onApplyLut={applyLut}
-                                        onRemoveDocument={(id) => void discardDocument(id)}
-                                        activeTab={sourcePanelTab}
-                                        onTabChange={setSourcePanelTab}
-                                    />
-                                </div>
-                            ) : null}
-                            <ColorPreviewStage
-                                source={document.source}
-                                settings={workingSettings || document.settings}
-                                forceOriginal={forceOriginal}
-                                viewMode={previewMode}
-                                onViewModeChange={setPreviewMode}
-                                onAnalysis={(analysis) => setAnalysis(document.id, analysis)}
-                                onPickColor={setPickedColor}
-                                onRemove={() => {
-                                    const id = document.id;
-                                    modal.confirm({
-                                        title: "移除当前图片？",
-                                        content: "将删除这张图片的灵彩调色草稿和调整记录，原始素材及已保存的作品不受影响。",
-                                        okText: "移除图片",
-                                        cancelText: "取消",
-                                        okButtonProps: { danger: true },
-                                        onOk: () => discardDocument(id),
-                                    });
-                                }}
+                        <div className="color-workspace">
+                            <div className="lc-board" key={`preview:${document.id}`}>
+                                <ColorPreviewStage
+                                    source={document.source}
+                                    settings={workingDocument.settings}
+                                    forceOriginal={forceOriginal}
+                                    viewMode={previewMode}
+                                    onViewModeChange={setPreviewMode}
+                                    onAnalysis={(analysis) => {
+                                        if (JSON.stringify(document.analysis) !== JSON.stringify(analysis)) setAnalysis(document.id, analysis);
+                                    }}
+                                    onSample={setSample}
+                                    onStats={setStats}
+                                    onPickColor={setPickedColor}
+                                    focused={focused}
+                                    onFocusToggle={() => setFocused((value) => !value)}
+                                />
+                                <PresetRibbon
+                                    sample={sample}
+                                    selected={workingDocument.settings.preset}
+                                    strength={!desktopLayout && mobilePanel === "styles" && <EffectStrength settings={workingDocument.settings} onChange={applySettings} onCommit={commitSettingsChanges} />}
+                                    onSelect={applyPreset}
+                                    onFilm={() => setDrawer("film")}
+                                    onRecipes={() => setDrawer("recipes")}
+                                />
+                            </div>
+                            <ColorControlPanel
+                                key={document.id}
+                                document={workingDocument}
+                                stats={stats}
+                                analyzing={!document.analysis}
+                                onSettingsChange={applySettings}
+                                onCommit={commitSettingsChanges}
+                                onApplyAi={applyAiRecommendation}
+                                onReferenceUpload={(file) => void addReference(file)}
+                                onReferenceLibrary={() => setSourceDialog("reference")}
+                                referenceLoading={referenceLoading}
+                                onClearReference={() => setReference(document.id, undefined)}
+                                onBorrowColors={borrowColors}
+                                pickedColor={pickedColor}
                             />
-                            {desktopLayout || mobilePanel === "controls" ? (
-                                <div className="flex min-h-0 flex-col">
-                                    {!desktopLayout ? (
-                                        <div className="color-mobile-adjustment-heading">
-                                            <span>调整参数 · 上方实时预览</span>
-                                            <button type="button" aria-label="收起调整面板" onClick={() => setMobilePanel(null)}>
-                                                <X className="size-4" />
-                                            </button>
-                                        </div>
-                                    ) : null}
-                                    <ColorControlPanel
-                                        key={document.id}
-                                        document={workingDocument || document}
-                                        analyzing={!document.analysis}
-                                        onSettingsChange={(settings) => applySettings(settings)}
-                                        onCommit={commitSettingsChanges}
-                                        onApplyAi={applyAiRecommendation}
-                                        onApplyPreset={applyPreset}
-                                        onReferenceUpload={(file) => void addReference(file)}
-                                        referenceLoading={referenceLoading}
-                                        onClearReference={() => setReference(document.id, undefined)}
-                                        onBorrowColors={borrowColors}
-                                        pickedColor={pickedColor}
-                                    />
-                                </div>
-                            ) : null}
                         </div>
-                        {!desktopLayout ? (
-                            <MobileColorDock
-                                saving={saving}
-                                originalActive={forceOriginal}
-                                onSources={() => setMobilePanel("sources")}
-                                onToggleOriginal={() => setPreviewMode((value) => (value === "original" ? "adjusted" : "original"))}
-                                onControls={() => setMobilePanel((value) => (value === "controls" ? null : "controls"))}
-                                onSave={() => void saveToAssets()}
-                                onExport={() => setExportOpen(true)}
-                            />
-                        ) : null}
+                        {!desktopLayout && (
+                            <nav className="color-mobile-dock" aria-label="灵彩快捷操作">
+                                <button type="button" onClick={() => setDrawer("sources")}>
+                                    <Images size={18} />
+                                    素材
+                                </button>
+                                <button type="button" aria-pressed={!focused && mobilePanel === "styles"} onClick={() => togglePanel("styles")}>
+                                    <Palette size={18} />
+                                    风格
+                                </button>
+                                <button type="button" aria-pressed={!focused && mobilePanel === "controls"} onClick={() => togglePanel("controls")}>
+                                    <SlidersHorizontal size={18} />
+                                    调整
+                                </button>
+                                <button type="button" disabled={saving} onClick={() => void saveToAssets()}>
+                                    <Save size={18} />
+                                    {saving ? "保存中" : "存藏卷阁"}
+                                </button>
+                                <button type="button" className="lc-primary" onClick={() => setExportOpen(true)}>
+                                    <Download size={18} />
+                                    导出
+                                </button>
+                            </nav>
+                        )}
                     </div>
                 ) : (
-                    <EmptyColorAlchemy
-                        uploading={uploading}
-                        dragActive={dragActive}
-                        onUpload={() => uploadInputRef.current?.click()}
-                        onAssets={() => setSourceDialog("assets")}
-                        onCanvas={() => setSourceDialog("canvas")}
-                        onDragActive={setDragActive}
-                        onDrop={(file) => void importFile(file)}
+                    <ColorWelcome
+                        busy={uploading}
+                        onImport={upload}
+                        onLibrary={openLibrary}
+                        onBack={document ? () => setWelcome(false) : undefined}
+                        onPractice={(preset) => {
+                            if (!hasSpace()) return;
+                            const id = openSource(riverSource);
+                            if (id) replaceSettings(id, applyColorPreset(preset, 100), true);
+                        }}
                     />
                 )}
-
-                {sourceDialog ? (
-                    <Suspense fallback={<DeferredToolLoading label="正在打开素材..." />}>
-                        <ColorSourceDialog open initialTab={sourceDialog} onSelect={openSource} onClose={() => setSourceDialog(null)} />
+                {sourceDialog && (
+                    <Suspense fallback={<DeferredToolLoading label="正在打开素材…" />}>
+                        <ColorSourceDialog
+                            open
+                            initialTab={sourceDialog === "reference" ? "assets" : sourceDialog}
+                            reference={sourceDialog === "reference"}
+                            onSelect={sourceDialog === "reference" ? selectReference : selectSource}
+                            onClose={() => setSourceDialog(null)}
+                        />
                     </Suspense>
-                ) : null}
-                {document && !desktopLayout ? (
-                    <>
-                        <Drawer
-                            title="灵彩素材与工具"
-                            placement="bottom"
-                            size="min(86dvh, 760px)"
-                            rootClassName="color-alchemy-mobile-drawer"
-                            open={mobilePanel === "sources"}
-                            onClose={() => setMobilePanel(null)}
-                            styles={{ body: { padding: 0, overflow: "hidden" } }}
-                        >
-                            <ColorSourcePanel
-                                document={workingDocument || document}
-                                documents={documents}
-                                onSelectDocument={(id) => {
-                                    selectDocument(id);
-                                    setMobilePanel(null);
-                                }}
-                                onUpload={() => uploadInputRef.current?.click()}
-                                onOpenAssets={() => setSourceDialog("assets")}
-                                onOpenCanvas={() => setSourceDialog("canvas")}
-                                onSelectSource={(source) => {
-                                    openSource(source);
-                                    setMobilePanel(null);
-                                }}
-                                onApplyPreset={(preset) => {
-                                    applyPreset(preset);
-                                    setMobilePanel(null);
-                                }}
+                )}
+                {document && drawer === "recipes" && (
+                    <RecipeBook
+                        key={`${userId}:${document.id}`}
+                        owner={userId}
+                        settings={workingSettings || document.settings}
+                        onApply={(settings) => {
+                            applyCommittedSettings(settings);
+                            setDrawer(null);
+                            message.success("已套用配方，可撤销");
+                        }}
+                        onClose={() => setDrawer(null)}
+                    />
+                )}
+                {document && (
+                    <Drawer
+                        title={drawer === "film" ? "胶片库" : "素材与草稿"}
+                        placement={desktopLayout ? "left" : "bottom"}
+                        size={desktopLayout ? 380 : "min(83dvh, 760px)"}
+                        rootClassName="lc-overlay"
+                        open={drawer === "sources" || drawer === "film"}
+                        destroyOnHidden
+                        onClose={() => setDrawer(null)}
+                        styles={{ body: { padding: 0, overflow: "hidden" } }}
+                    >
+                        {drawer === "film" ? (
+                            <FilmLutLibrary
+                                sample={sample}
+                                settings={workingSettings || document.settings}
                                 onApplyLut={(lut) => {
                                     applyLut(lut);
-                                    setMobilePanel(null);
+                                    setDrawer(null);
                                 }}
-                                onRemoveDocument={(id) => void discardDocument(id)}
-                                activeTab={sourcePanelTab}
-                                onTabChange={setSourcePanelTab}
                             />
-                        </Drawer>
-                    </>
-                ) : null}
+                        ) : (
+                            drawer === "sources" && (
+                                <ColorSourcePanel
+                                    document={document}
+                                    documents={documents}
+                                    busy={uploading}
+                                    onSelectDocument={(id) => {
+                                        selectDocument(id);
+                                        setDrawer(null);
+                                    }}
+                                    onUpload={upload}
+                                    onOpenAssets={() => openLibrary("assets")}
+                                    onOpenCanvas={() => openLibrary("canvas")}
+                                    onSelectSource={selectSource}
+                                    onRemoveDocument={confirmRemove}
+                                />
+                            )
+                        )}
+                    </Drawer>
+                )}
                 <Modal
                     title="导出调色作品"
+                    centered
+                    rootClassName="lc-overlay"
+                    cancelButtonProps={{ disabled: false }}
                     open={exportOpen}
                     okText={exporting ? "导出中…" : "导出"}
                     cancelText={exporting ? "取消导出" : "取消"}
@@ -731,25 +910,27 @@ export default function ColorAlchemyPage() {
                         else setExportOpen(false);
                     }}
                 >
-                    <div className="space-y-6 py-2">
+                    <div className="space-y-5 py-2">
+                        <p className="lc-note">导出调整后的完整图片{size ? `（${size} 像素）` : ""}，不包含对比线和取色标记。</p>
                         {exporting ? (
                             <div className="rounded-md border border-[#d7b46a]/20 bg-[#d7b46a]/6 p-3">
-                                <div className="flex items-center justify-between gap-3 text-xs text-white/62">
+                                <div className="flex items-center justify-between gap-3 text-xs lc-muted">
                                     <span>{exportProgress >= 0.9 ? "正在编码文件…" : exportProgress >= 0.12 ? "正在处理像素…" : "正在准备图片…"}</span>
                                     <span>{Math.round(exportProgress * 100)}%</span>
                                 </div>
                                 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
                                     <div className="h-full w-full origin-left rounded-full bg-[#d7b46a] transition-transform duration-150" style={{ transform: `scaleX(${Math.max(0.04, exportProgress)})` }} />
                                 </div>
-                                <button type="button" className="mt-3 inline-flex items-center gap-1.5 text-xs text-white/55 transition hover:text-white" onClick={() => exportAbortRef.current?.abort()}>
+                                <button type="button" className="mt-3 inline-flex items-center gap-1.5 text-xs lc-muted" onClick={() => exportAbortRef.current?.abort()}>
                                     <X className="size-3.5" />
                                     取消导出
                                 </button>
                             </div>
                         ) : null}
                         <div>
-                            <div className="mb-2 text-sm text-white/65">格式</div>
+                            <div className="mb-2 text-sm lc-muted">格式</div>
                             <Segmented
+                                disabled={exporting}
                                 block
                                 value={exportFormat}
                                 onChange={(value) => setExportFormat(value as ColorExportFormat)}
@@ -762,11 +943,11 @@ export default function ColorAlchemyPage() {
                         </div>
                         {exportFormat !== "png" ? (
                             <div>
-                                <div className="mb-2 flex justify-between text-sm text-white/65">
+                                <div className="mb-2 flex justify-between text-sm lc-muted">
                                     <span>质量</span>
                                     <span>{exportQuality}%</span>
                                 </div>
-                                <Slider min={40} max={100} value={exportQuality} onChange={setExportQuality} />
+                                <Slider ariaLabelForHandle="导出质量" disabled={exporting} min={40} max={100} value={exportQuality} onChange={setExportQuality} />
                             </div>
                         ) : null}
                     </div>
@@ -784,122 +965,16 @@ function DeferredToolLoading({ label }: { label: string }) {
     );
 }
 
-function EmptyColorAlchemy({
-    uploading,
-    dragActive,
-    onUpload,
-    onAssets,
-    onCanvas,
-    onDragActive,
-    onDrop,
-}: {
-    uploading: boolean;
-    dragActive: boolean;
-    onUpload: () => void;
-    onAssets: () => void;
-    onCanvas: () => void;
-    onDragActive: (value: boolean) => void;
-    onDrop: (file: File) => void;
-}) {
-    return (
-        <div
-            className="color-alchemy-empty relative flex h-full items-center justify-center overflow-hidden px-5 py-8"
-            onDragEnter={(event) => {
-                event.preventDefault();
-                onDragActive(true);
-            }}
-            onDragOver={(event) => event.preventDefault()}
-            onDragLeave={(event) => {
-                if (event.currentTarget === event.target) onDragActive(false);
-            }}
-            onDrop={(event) => {
-                event.preventDefault();
-                onDragActive(false);
-                const file = event.dataTransfer.files?.[0];
-                if (file) onDrop(file);
-            }}
-        >
-            <section className={`color-empty-dropzone relative ${dragActive ? "is-dragging" : ""}`}>
-                <div className="mx-auto mb-6 grid size-12 place-items-center rounded-md border border-white/10 bg-white/[0.035] text-[#d7b46a]">
-                    <ImagePlus className="size-5" />
-                </div>
-                <h1 className="text-2xl font-semibold text-[#f2eee5]">选择一张图片，开始灵彩</h1>
-                <p className="mt-2 text-sm text-white/40">从本地、藏卷阁或画布载入。</p>
-                <div className="mt-7 flex flex-wrap justify-center gap-2">
-                    <button type="button" className="flex h-10 items-center gap-2 rounded bg-[#d7b46a] px-4 text-sm font-semibold text-[#18140d] transition hover:bg-[#e2c37d]" disabled={uploading} onClick={onUpload}>
-                        <ImagePlus className="size-4" />
-                        {uploading ? "正在载入" : "选择图片"}
-                    </button>
-                    <button type="button" className="flex h-10 items-center gap-2 rounded border border-white/10 px-4 text-sm text-white/62 transition hover:bg-white/5 hover:text-white" onClick={onAssets}>
-                        <Images className="size-4" />
-                        藏卷阁
-                    </button>
-                    <button type="button" className="flex h-10 items-center gap-2 rounded border border-white/10 px-4 text-sm text-white/62 transition hover:bg-white/5 hover:text-white" onClick={onCanvas}>
-                        <Layers3 className="size-4" />
-                        无限画布
-                    </button>
-                </div>
-                <div className="mt-6 text-[11px] text-white/24">也可将图片拖入此处</div>
-            </section>
-        </div>
-    );
-}
-
-function MobileColorDock({
-    saving,
-    originalActive,
-    onSources,
-    onToggleOriginal,
-    onControls,
-    onSave,
-    onExport,
-}: {
-    saving: boolean;
-    originalActive: boolean;
-    onSources: () => void;
-    onToggleOriginal: () => void;
-    onControls: () => void;
-    onSave: () => void;
-    onExport: () => void;
-}) {
-    return (
-        <nav className="color-mobile-dock lg:hidden" aria-label="灵彩快捷操作">
-            <button type="button" onClick={onSources}>
-                <Images className="size-4" />
-                素材
-            </button>
-            <button type="button" className={originalActive ? "is-primary" : ""} title={originalActive ? "点击返回调色效果" : "点击查看原图"} aria-label="查看原图" aria-pressed={originalActive} onClick={onToggleOriginal}>
-                <Columns2 className="size-4" />
-                {originalActive ? "返回效果" : "查看原图"}
-            </button>
-            <button type="button" onClick={onControls}>
-                <SlidersHorizontal className="size-4" />
-                调整
-            </button>
-            <button type="button" disabled={saving} onClick={onSave}>
-                <Save className="size-4" />
-                {saving ? "保存中" : "存藏卷阁"}
-            </button>
-            <button type="button" className="is-primary" onClick={onExport}>
-                <Download className="size-4" />
-                导出文件
-            </button>
-        </nav>
-    );
-}
-
-function useDesktopColorLayout() {
-    const [desktop, setDesktop] = useState(() => (typeof window === "undefined" ? true : window.matchMedia("(min-width: 1024px)").matches));
-
+function useMediaMatch(media: string) {
+    const [matches, setMatches] = useState(() => typeof window !== "undefined" && window.matchMedia(media).matches);
     useEffect(() => {
-        const query = window.matchMedia("(min-width: 1024px)");
-        const update = () => setDesktop(query.matches);
+        const query = window.matchMedia(media);
+        const update = () => setMatches(query.matches);
         update();
         query.addEventListener("change", update);
         return () => query.removeEventListener("change", update);
-    }, []);
-
-    return desktop;
+    }, [media]);
+    return matches;
 }
 
 function stripExtension(name: string) {

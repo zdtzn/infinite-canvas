@@ -21,7 +21,7 @@ export class ColorPreviewWorkerClient {
     private disposed = false;
     private readonly pending = new Map<number, { resolve: (frame: ColorPreviewFrame) => void; reject: (reason: Error) => void }>();
 
-    constructor(private readonly worker: ColorPreviewWorkerLike) {
+    constructor(private readonly worker: ColorPreviewWorkerLike, readonly needsPixels = false) {
         worker.onmessage = (event) => this.handleMessage(event.data as ColorPreviewWorkerResponse);
         worker.onerror = () => this.failPending(new Error("后台预览线程不可用"));
     }
@@ -32,13 +32,24 @@ export class ColorPreviewWorkerClient {
         this.worker.postMessage({ type: "initialize", width: imageData.width, height: imageData.height, pixels: pixels.buffer }, [pixels.buffer]);
     }
 
-    render(settings: ColorSettings, maxEdge: number) {
+    render(settings: ColorSettings, maxEdge: number, input?: ImageData) {
         if (this.disposed) return Promise.reject(new Error("后台预览线程已关闭"));
+        if (this.needsPixels && !input) return Promise.reject(new Error("缺少预览图像"));
         const id = this.nextRequestId;
         this.nextRequestId += 1;
         return new Promise<ColorPreviewFrame>((resolve, reject) => {
             this.pending.set(id, { resolve, reject });
-            this.worker.postMessage({ type: "render", id, settings, maxEdge });
+            try {
+                if (input) {
+                    const frame = { pixels: input.data.buffer, width: input.width, height: input.height };
+                    this.worker.postMessage({ type: "render", id, settings, maxEdge, frame }, [frame.pixels]);
+                } else {
+                    this.worker.postMessage({ type: "render", id, settings, maxEdge });
+                }
+            } catch (error) {
+                this.pending.delete(id);
+                reject(error);
+            }
         });
     }
 
@@ -69,10 +80,11 @@ export class ColorPreviewWorkerClient {
     }
 }
 
-export function createColorPreviewWorkerClient() {
-    if (typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined") return null;
+export function createColorPreviewWorkerClient(options?: { allowPixelInput: boolean }) {
+    const needsPixels = typeof OffscreenCanvas === "undefined";
+    if (typeof Worker === "undefined" || (needsPixels && !options?.allowPixelInput)) return null;
     try {
-        return new ColorPreviewWorkerClient(new Worker(new URL("./color-preview.worker.ts", import.meta.url), { type: "module" }));
+        return new ColorPreviewWorkerClient(new Worker(new URL("./color-preview.worker.ts", import.meta.url), { type: "module" }), needsPixels);
     } catch (error) {
         console.warn("color_preview_worker_unavailable", error instanceof Error ? error.message : error);
         return null;

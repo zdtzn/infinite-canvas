@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { createDefaultColorSettings } from "./settings";
 import type { ColorAlchemyDocument } from "./types";
-import { useColorAlchemyStore } from "./use-color-alchemy-store";
+import { MAX_DOCUMENTS, useColorAlchemyStore } from "./use-color-alchemy-store";
 
 describe("Color Alchemy store", () => {
     beforeEach(() => {
@@ -71,6 +71,27 @@ describe("Color Alchemy store", () => {
         expect(second).not.toBe(first);
         expect(useColorAlchemyStore.getState().documents).toHaveLength(2);
         expect(useColorAlchemyStore.getState().documents.find((document) => document.id === first)?.settings.exposure).toBe(24);
+    });
+
+    test("an incoming source cannot evict an existing draft at capacity", () => {
+        const store = useColorAlchemyStore.getState();
+        const source = { key: "image:a", title: "A", url: "/a.png" };
+        const ids = Array.from({ length: MAX_DOCUMENTS }, () => store.openSource(source));
+        const next = store.openSource({ ...source, origin: { projectId: "board", nodeId: "node", route: "/canvas/board" } });
+        expect(next).toBeNull();
+        expect(useColorAlchemyStore.getState().documents.map((doc) => doc.id)).toEqual(ids.slice().reverse());
+        expect(useColorAlchemyStore.getState().activeDocumentId).toBe(ids.at(-1)!);
+        store.removeDocument(ids[0]!);
+        expect(store.openSource(source)).toBeTruthy();
+    });
+
+    test("merging a full cloud library keeps a local-only practice draft accessible", () => {
+        const local = { ...document("local", "2026-07-01T00:00:00.000Z"), source: { key: "sample", title: "样片", url: "/a.webp" } };
+        useColorAlchemyStore.setState({ ownerUserId: "user-a", activeDocumentId: local.id, documents: [local] });
+        const cloud = Array.from({ length: MAX_DOCUMENTS }, (_, i) => document(String(i), "2026-08-01T00:00:00.000Z"));
+        useColorAlchemyStore.getState().mergeDocuments(cloud);
+        expect(useColorAlchemyStore.getState().activeDocumentId).toBe(local.id);
+        expect(useColorAlchemyStore.getState().documents).toHaveLength(MAX_DOCUMENTS + 1);
     });
 
     test("keeps the newest cloud or local draft version during merge", () => {

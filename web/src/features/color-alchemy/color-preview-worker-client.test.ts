@@ -25,6 +25,33 @@ describe("Color preview worker client", () => {
         expect(worker.terminated).toBe(true);
     });
 
+    test("renders a transferred pixel frame without initializing an offscreen canvas", async () => {
+        const worker = new FakePreviewWorker();
+        const client = new ColorPreviewWorkerClient(worker, true);
+        await expect(client.render(createDefaultColorSettings(), 640)).rejects.toThrow("缺少预览图像");
+        expect(worker.messages).toHaveLength(0);
+
+        const data = new Uint8ClampedArray([32, 64, 96, 255]);
+        const result = client.render(createDefaultColorSettings(), 640, { width: 1, height: 1, data } as ImageData);
+        const input = worker.messages[0];
+        expect(input.message).toMatchObject({ type: "render", maxEdge: 640, frame: { width: 1, height: 1, pixels: data.buffer } });
+        expect(input.transfer).toEqual([data.buffer]);
+        const { id } = input.message as { id: number };
+        worker.respond({ type: "rendered", id, ok: true, width: 1, height: 1, pixels: data.buffer });
+        await expect(result).resolves.toMatchObject({ width: 1, height: 1, pixels: data.buffer });
+        client.dispose();
+    });
+
+    test("disposing a worker cancels pending pixel frames", async () => {
+        const worker = new FakePreviewWorker();
+        const client = new ColorPreviewWorkerClient(worker, true);
+        const data = new Uint8ClampedArray([32, 64, 96, 255]);
+        const result = client.render(createDefaultColorSettings(), 640, { width: 1, height: 1, data } as ImageData);
+        client.dispose();
+        await expect(result).rejects.toThrow("后台预览线程已关闭");
+        expect(worker.terminated).toBe(true);
+    });
+
     test("rejects pending renders when the worker fails", async () => {
         const worker = new FakePreviewWorker();
         const client = new ColorPreviewWorkerClient(worker);

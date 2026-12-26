@@ -3,8 +3,13 @@ import { MIN_CANVAS_SCALE, type Position, type ViewportTransform } from "@/types
 type Size = { width: number; height: number };
 type Box = Size & { position: Position };
 
-// Place the arriving version next to the work at the focus point, without moving existing nodes.
-export function transferPlacement(view: Size, camera: ViewportTransform, nodes: Box[], size: Size) {
+// The desktop layers panel slides in after navigation. Its border takes one extra pixel.
+export function canvasTransferWidth(screenWidth: number, panel: { panelOpen: boolean; width: number }) {
+    return panel.panelOpen && screenWidth >= 768 ? screenWidth - panel.width - 1 : screenWidth;
+}
+
+// Prefer the source of an edited version. Other transfers use the work at the focus point.
+export function transferPlacement(view: Size, camera: ViewportTransform, nodes: Box[], size: Size, source?: Box) {
     const { width, height } = size;
     const portrait = view.width < 720;
     const gap = portrait ? 88 : 56;
@@ -14,7 +19,7 @@ export function transferPlacement(view: Size, camera: ViewportTransform, nodes: 
     const overlaps = (p: Position, n: Box) =>
         p.x < n.position.x + n.width + 24 && p.x + width + 24 > n.position.x &&
         p.y < n.position.y + n.height + 24 && p.y + height + 24 > n.position.y;
-    const anchor = nodes.findLast(n => overlaps(center, n));
+    const anchor = source ?? nodes.findLast(n => overlaps(center, n));
     let position = center;
     if (anchor) {
         const right = { x: anchor.position.x + anchor.width + gap, y: anchor.position.y + (anchor.height - height) / 2 };

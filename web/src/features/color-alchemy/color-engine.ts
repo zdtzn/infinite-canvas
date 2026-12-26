@@ -1,6 +1,7 @@
 import { COLOR_HSL_CHANNELS, type AnalyzedColor, type ColorAnalysis, type ColorHarmony, type ColorSettings, type ColorValueFormat } from "./types";
 import { sampleFilmLut, type FilmLut } from "./film-lut";
 import { cloneColorSettings } from "./settings";
+import { buildCurveLookup } from "./color-curves";
 
 const HUE_CENTERS = {
     red: 0,
@@ -15,6 +16,7 @@ const HUE_CENTERS = {
 
 export function applyColorSettingsToImageData(imageData: ImageData, width: number, height: number, settings: ColorSettings, originX = 0, originY = 0, totalWidth = width, totalHeight = height, lut: FilmLut | null = null) {
     const data = imageData.data;
+    const curves = buildCurveLookup(settings.curves);
     const exposure = 2 ** (settings.exposure / 50);
     const contrast = Math.max(0, 1 + settings.contrast / 100);
     const brightness = settings.brightness / 400;
@@ -120,6 +122,11 @@ export function applyColorSettingsToImageData(imageData: ImageData, width: numbe
         data[index] = Math.round(clamp01(red) * 255);
         data[index + 1] = Math.round(clamp01(green) * 255);
         data[index + 2] = Math.round(clamp01(blue) * 255);
+        if (curves) {
+            data[index] = curves[data[index]];
+            data[index + 1] = curves[data[index + 1] + 256];
+            data[index + 2] = curves[data[index + 2] + 512];
+        }
     }
 
     applyDetailAdjustments(data, width, height, settings);
@@ -171,6 +178,7 @@ export function extractColorAnalysis(imageData: ImageData): ColorAnalysis {
     const colors = Array.from(bins.values())
         .sort((left, right) => right.count - left.count)
         .reduce<AnalyzedColor[]>((selected, bin) => {
+            if (selected.length >= 6) return selected;
             const rgb: [number, number, number] = [Math.round(bin.red / bin.count), Math.round(bin.green / bin.count), Math.round(bin.blue / bin.count)];
             if (selected.some((color) => colorDistance(color.rgb, rgb) < 46)) return selected;
             selected.push(toAnalyzedColor(rgb, bin.count / safeCount));
@@ -241,7 +249,7 @@ export function recommendColorSettings(analysis: ColorAnalysis, current: ColorSe
     return { settings: next, notes };
 }
 
-export function deriveBorrowedColorSettings(source: ColorAnalysis, reference: ColorAnalysis, current: ColorSettings) {
+export function deriveBorrowedColorSettings(source: ColorAnalysis, reference: ColorAnalysis, current: ColorSettings, strength = 100) {
     const next = cloneColorSettings(current);
     next.temperature = clamp(Math.round((reference.temperature - source.temperature) * 72), -100, 100);
     next.tint = clamp(Math.round((reference.tint - source.tint) * 66), -100, 100);
@@ -252,6 +260,23 @@ export function deriveBorrowedColorSettings(source: ColorAnalysis, reference: Co
     next.splitTone.shadowSaturation = clamp(Math.round(reference.palette.secondary.hsl[1] * 24), 0, 34);
     next.splitTone.highlightHue = reference.palette.accent.hsl[0];
     next.splitTone.highlightSaturation = clamp(Math.round(reference.palette.accent.hsl[1] * 20), 0, 30);
+    const ratio = clamp(strength, 0, 100) / 100;
+    if (!ratio) return cloneColorSettings(current);
+    if (ratio < 1) {
+        for (const key of ["temperature", "tint", "vibrance", "contrast", "exposure"] as const) {
+            next[key] = mix(current[key], next[key], ratio);
+        }
+        for (const side of ["shadow", "highlight"] as const) {
+            const saturation = `${side}Saturation` as const;
+            const hue = `${side}Hue` as const;
+            next.splitTone[saturation] = mix(current.splitTone[saturation], next.splitTone[saturation], ratio);
+            if (current.splitTone[saturation]) {
+                const from = current.splitTone[hue];
+                const shift = (next.splitTone[hue] - from + 540) % 360 - 180;
+                next.splitTone[hue] = normalizeHue(from + shift * ratio);
+            }
+        }
+    }
     next.preset = null;
     return next;
 }

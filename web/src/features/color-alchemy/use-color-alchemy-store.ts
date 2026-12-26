@@ -14,7 +14,7 @@ type ColorAlchemyStore = {
     prepareForUser: (userId: string) => void;
     mergeDocuments: (documents: ColorAlchemyDocument[]) => void;
     removeDocuments: (ids: string[]) => void;
-    openSource: (source: ColorAlchemySource) => string;
+    openSource: (source: ColorAlchemySource) => string | null;
     selectDocument: (id: string) => void;
     removeDocument: (id: string) => void;
     setAnalysis: (id: string, analysis: ColorAnalysis) => void;
@@ -27,7 +27,7 @@ type ColorAlchemyStore = {
 };
 
 const STORE_KEY = "infinite-canvas:color-alchemy";
-const MAX_DOCUMENTS = 12;
+export const MAX_DOCUMENTS = 12;
 const MAX_HISTORY = 50;
 
 const storage: PersistStorage<ColorAlchemyStore> = {
@@ -66,9 +66,9 @@ export const useColorAlchemyStore = create<ColorAlchemyStore>()(
                         const current = merged.get(normalized.id);
                         if (!current || Date.parse(normalized.updatedAt) >= Date.parse(current.updatedAt)) merged.set(normalized.id, normalized);
                     }
-                    const nextDocuments = Array.from(merged.values())
-                        .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
-                        .slice(0, MAX_DOCUMENTS);
+                    // A full remote list may coexist with local-only drafts. Limit new imports,
+                    // never silently drop either set while merging.
+                    const nextDocuments = Array.from(merged.values()).sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
                     return {
                         documents: nextDocuments,
                         activeDocumentId: nextDocuments.some((document) => document.id === state.activeDocumentId)
@@ -89,6 +89,7 @@ export const useColorAlchemyStore = create<ColorAlchemyStore>()(
             },
             openSource: (source) => {
                 const current = get();
+                if (current.documents.length >= MAX_DOCUMENTS) return null;
                 const now = new Date().toISOString();
                 const settings = createDefaultColorSettings();
                 const document: ColorAlchemyDocument = {
@@ -100,7 +101,7 @@ export const useColorAlchemyStore = create<ColorAlchemyStore>()(
                     createdAt: now,
                     updatedAt: now,
                 };
-                set({ activeDocumentId: document.id, documents: [document, ...current.documents].slice(0, MAX_DOCUMENTS) });
+                set({ activeDocumentId: document.id, documents: [document, ...current.documents] });
                 return document.id;
             },
             selectDocument: (id) => set((state) => ({ activeDocumentId: state.documents.some((document) => document.id === id) ? id : state.activeDocumentId })),

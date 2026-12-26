@@ -1,14 +1,17 @@
 import { Dropdown, Tooltip } from "antd";
-import { ArrowLeft, ClipboardCopy, ClipboardPaste, Download, Ellipsis, FileImage, PanelLeft, Redo2, RotateCcw, Save, Undo2 } from "lucide-react";
+import { ArrowLeft, BookmarkPlus, ClipboardCopy, ClipboardPaste, Download, Ellipsis, FileImage, FolderOpen, ImagePlus, Redo2, RotateCcw, Save, Trash2, Undo2 } from "lucide-react";
 
 type ColorAlchemyToolbarProps = {
     title: string;
+    size?: string;
+    count: number;
     canReturn: boolean;
     returning: boolean;
     canUndo: boolean;
     canRedo: boolean;
     originalPinned: boolean;
     saving: boolean;
+    uploading: boolean;
     onReturn: () => void;
     onUndo: () => void;
     onRedo: () => void;
@@ -19,76 +22,82 @@ type ColorAlchemyToolbarProps = {
     onSave: () => void;
     onExport: () => void;
     onOpenSources: () => void;
+    onAdd: () => void;
+    onRecipe: () => void;
+    onRemove: () => void;
 };
 
-export function ColorAlchemyToolbar({ title, canReturn, returning, canUndo, canRedo, originalPinned, saving, onReturn, onUndo, onRedo, onToggleOriginal, onReset, onCopy, onPaste, onSave, onExport, onOpenSources }: ColorAlchemyToolbarProps) {
+export function ColorAlchemyToolbar(props: ColorAlchemyToolbarProps) {
+    const { title, count, size, canReturn, returning, canUndo, canRedo, originalPinned, saving, uploading, onReturn, onUndo, onRedo, onToggleOriginal, onReset, onCopy, onPaste, onSave, onExport, onOpenSources, onAdd, onRecipe, onRemove } = props;
     return (
         <header className="color-alchemy-toolbar">
-            <div className="flex min-w-0 items-center gap-2">
-                <ToolbarIcon title="展开或收起素材与风格" icon={<PanelLeft className="size-4" />} onClick={onOpenSources} />
-                {canReturn ? (
-                    <button type="button" className="color-toolbar-back" onClick={onReturn} disabled={returning}>
-                        <ArrowLeft className="size-4" />
-                        <span className="hidden sm:inline">{returning ? "正在返回" : "返回画布"}</span>
+            <div className="lc-tool-group lc-project">
+                {canReturn && (
+                    <button type="button" className="lc-action lc-back" aria-label="返回画布" title="添加为新节点，原图会保留" onClick={onReturn} disabled={returning}>
+                        <ArrowLeft size={16} />
+                        <span>{returning ? "正在返回" : "返回画布"}</span>
                     </button>
-                ) : null}
-                <div className="min-w-0">
-                    <div className="flex items-baseline gap-2">
-                        <h1 className="truncate text-sm font-semibold text-white/90">灵彩设计</h1>
-                        <span className="hidden text-xs text-white/60 md:inline">调色工作台</span>
-                    </div>
-                    <div className="max-w-28 truncate text-xs text-white/60 sm:max-w-64 xl:max-w-80">{title}</div>
+                )}
+                <button type="button" className="lc-action lc-sources" onClick={onOpenSources}>
+                    <FolderOpen size={16} />
+                    素材 <span>{count}</span>
+                </button>
+                <button type="button" className="lc-action lc-import" aria-label="添加图片" disabled={uploading} onClick={onAdd}>
+                    <ImagePlus size={17} />
+                    <span>{uploading ? "正在载入" : "添加图片"}</span>
+                </button>
+                <span className="lc-separator" />
+                <div className="lc-document">
+                    <h1 title={title}>{title}</h1>
+                    {size && <span>{size}</span>}
                 </div>
             </div>
-
-            <div className="flex shrink-0 items-center gap-1">
-                <div className="flex items-center">
-                    <ToolbarIcon title="撤销" icon={<Undo2 className="size-4" />} disabled={!canUndo} onClick={onUndo} />
-                    <ToolbarIcon title="重做" icon={<Redo2 className="size-4" />} disabled={!canRedo} onClick={onRedo} />
-                </div>
-
-                <button type="button" className="color-toolbar-compare hidden md:flex" onClick={onReset}>
-                    <RotateCcw className="size-4" />
-                    重置调整
+            <div className="lc-tool-group">
+                <Tooltip title="撤销  Ctrl / ⌘ Z">
+                    <button type="button" className="color-toolbar-icon" aria-label="撤销" disabled={!canUndo} onClick={onUndo}>
+                        <Undo2 size={17} />
+                    </button>
+                </Tooltip>
+                <Tooltip title="重做  Ctrl / ⌘ Shift Z">
+                    <button type="button" className="color-toolbar-icon" aria-label="重做" disabled={!canRedo} onClick={onRedo}>
+                        <Redo2 size={17} />
+                    </button>
+                </Tooltip>
+                <button type="button" className="lc-action lc-plain lc-reset" onClick={onReset} title="重置全部调整，可撤销">
+                    <RotateCcw size={15} />
+                    重置
                 </button>
-
                 <Dropdown
                     trigger={["click"]}
                     menu={{
                         items: [
-                            { key: "original", icon: <FileImage className="size-4" />, label: originalPinned ? "退出原图视图" : "固定查看原图", onClick: onToggleOriginal },
-                            { key: "reset", icon: <RotateCcw className="size-4" />, label: "重置全部调整（可撤销）", onClick: onReset },
+                            { key: "original", icon: <FileImage size={15} />, label: originalPinned ? "退出原图视图" : "固定查看原图", onClick: onToggleOriginal },
+                            { key: "reset", icon: <RotateCcw size={15} />, label: "重置全部调整（可撤销）", onClick: onReset },
                             { type: "divider" },
-                            { key: "copy", icon: <ClipboardCopy className="size-4" />, label: "复制调色参数", onClick: onCopy },
-                            { key: "paste", icon: <ClipboardPaste className="size-4" />, label: "粘贴调色参数", onClick: onPaste },
+                            { key: "recipe", icon: <BookmarkPlus size={15} />, label: "保存与管理配方", onClick: onRecipe },
+                            { key: "copy", icon: <ClipboardCopy size={15} />, label: "复制调色参数", onClick: onCopy },
+                            { key: "paste", icon: <ClipboardPaste size={15} />, label: "粘贴调色参数", onClick: onPaste },
+                            { type: "divider" },
+                            { key: "remove", icon: <Trash2 size={15} />, danger: true, label: "删除当前草稿", onClick: onRemove },
                         ],
                     }}
                 >
-                    <button type="button" className="color-toolbar-icon" aria-label="更多操作" title="更多操作">
-                        <Ellipsis className="size-4" />
+                    <button type="button" className="color-toolbar-icon" aria-label="更多操作">
+                        <Ellipsis size={19} />
                     </button>
                 </Dropdown>
-
-                <span className="mx-1 hidden h-5 w-px bg-white/8 lg:block" />
-                <button type="button" className="color-toolbar-save hidden lg:flex" disabled={saving} onClick={onSave}>
-                    <Save className="size-4" />
-                    {saving ? "保存中" : "保存到藏卷阁"}
-                </button>
-                <button type="button" className="color-toolbar-export hidden lg:flex" onClick={onExport}>
-                    <Download className="size-4" />
-                    导出文件
-                </button>
+                <div className="lc-tool-group lc-desktop-actions">
+                    <span className="lc-separator" />
+                    <button type="button" className="lc-action" disabled={saving} onClick={onSave}>
+                        <Save size={16} />
+                        {saving ? "保存中" : "保存到藏卷阁"}
+                    </button>
+                    <button type="button" className="lc-action lc-primary" onClick={onExport}>
+                        <Download size={16} />
+                        导出文件
+                    </button>
+                </div>
             </div>
         </header>
-    );
-}
-
-function ToolbarIcon({ title, icon, disabled, className = "", onClick }: { title: string; icon: React.ReactNode; disabled?: boolean; className?: string; onClick: () => void }) {
-    return (
-        <Tooltip title={title}>
-            <button type="button" className={`color-toolbar-icon ${className}`} disabled={disabled} onClick={onClick} aria-label={title}>
-                {icon}
-            </button>
-        </Tooltip>
     );
 }

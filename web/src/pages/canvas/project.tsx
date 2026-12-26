@@ -54,7 +54,7 @@ import { CanvasSidePanel } from "@/components/canvas/canvas-side-panel";
 import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
 import { useAgentStore } from "@/stores/use-agent-store";
 import { useCanvasSidePanelStore } from "@/stores/use-canvas-side-panel-store";
-import { transferPlacement } from "@/lib/canvas/transfer-placement";
+import { canvasTransferWidth, transferPlacement } from "@/lib/canvas/transfer-placement";
 import { firstConfigView } from "@/lib/canvas/first-config-view";
 import { hasAgentUrlBootstrap, requestsAgentSetup } from "@/lib/agent/agent-url-bootstrap";
 import { resolveImageModelSettings } from "@/stores/image-model-settings";
@@ -4030,9 +4030,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
             const center = screenToCanvas((containerRef.current?.getBoundingClientRect().left || 0) + size.width / 2, (containerRef.current?.getBoundingClientRect().top || 0) + size.height / 2);
             const rect = containerRef.current?.getBoundingClientRect();
             // The sidebar is sliding in on route entry. Measure the final drawing area, not an animation frame.
-            const panel = useCanvasSidePanelStore.getState();
-            const width = panel.panelOpen && window.matchMedia("(min-width: 768px)").matches
-                ? Math.min(rect?.width || innerWidth, innerWidth - panel.width - 1) : rect?.width;
+            const width = rect && Math.min(rect.width, canvasTransferWidth(window.innerWidth, useCanvasSidePanelStore.getState()));
             const placement = work && rect && width
                 ? transferPlacement({ width, height: rect.height }, viewportRef.current, nodesRef.current, config) : undefined;
             const id = `image-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -4531,6 +4529,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                     </div>
                 ) : null}
                 <CanvasNodeHoverToolbar
+                    pendingImageUploads={pendingImageUploadsRef.current.size > 0}
                     node={referenceSelectionNodeId || hasMultipleSelectedNodes || isNodeDragging || isNodeResizing || nodeImageSettingsOpen ? null : toolbarNode}
                     viewport={viewport}
                     extraTools={toolbarNode ? buildNodeToolbarItems(toolbarNode) : undefined}

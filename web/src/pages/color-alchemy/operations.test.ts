@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
+import { canvasTransferWidth, transferPlacement } from "@/lib/canvas/transfer-placement";
 import { assetSaveMessage } from "@/stores/asset-sync-queue";
 
 // Execute the real handlers with deferred I/O, without mounting the app or uploading files.
@@ -85,23 +86,24 @@ for (const stage of ["render", "upload", "success"] as const) {
     test(`return to canvas: ${stage === "success" ? "preserves concurrent edits" : `ignores invalidation during ${stage}`}`, async () => {
         const f = fixture();
         const writes: unknown[] = [], navigation: unknown[] = [];
-        let nodes = [{ id: "old", position: { x: 0, y: 0 }, width: 10 }];
+        let nodes = [{ id: "old", position: { x: 0, y: 0 }, width: 10, height: 10 }];
         const context = { ...f.context,
             document: { ...f.context.document, source: { ...f.context.document.source, origin: { projectId: "p", nodeId: "old" } } },
-            returning: false, setReturning: () => {},
-            useCanvasStore: { getState: () => ({ ownerUserId: "owner-a", openProject: () => ({ id: "p", nodes }), updateProject: (_id: string, patch: unknown) => writes.push(patch) }) },
+            returning: false, setReturning: () => {}, canvasTransferWidth, transferPlacement, useCanvasSidePanelStore: { getState: () => ({ panelOpen: false, width: 280 }) }, window: { innerWidth: 390, innerHeight: 844 },
+            useCanvasStore: { getState: () => ({ ownerUserId: "owner-a", openProject: () => ({ id: "p", nodes, viewport: { x: 0, y: 0, k: 1 } }), updateProject: (_id: string, patch: unknown) => writes.push(patch) }) },
             fitNodeSize: () => ({ width: 10, height: 10 }), createCanvasNode: () => ({ id: "new", metadata: {} }),
             CanvasNodeType: { Image: "image" }, imageMetadata: () => ({}), navigate: (route: string) => navigation.push(route),
         };
         if (stage === "upload") context.uploadImage = async () => { f.invalidate(); return { url: "a.png", storageKey: "a" }; };
         const pending = handler("returnToCanvas", context)();
         if (stage === "render") f.invalidate();
-        nodes = [...nodes, { id: "concurrent", position: { x: 20, y: 0 }, width: 10 }];
+        nodes = [...nodes, { id: "concurrent", position: { x: 20, y: 0 }, width: 10, height: 10 }];
         f.rendered.resolve({ blob: new Blob(), compressed: false });
         await pending;
         if (stage === "success") {
             expect(writes).toHaveLength(1);
             expect((writes[0] as { nodes: { id: string }[] }).nodes.map((node) => node.id)).toEqual(["old", "concurrent", "new"]);
+            expect(writes[0]).toHaveProperty("viewport.k");
             expect(navigation).toEqual(["/canvas/p"]);
             expect(f.uploads).toEqual([{ createThumbnail: true, expectedUserId: "owner-a", signal: f.context.captureOperation().signal }]);
         } else {
@@ -133,13 +135,27 @@ for (const name of ["importFile", "addReference"]) {
     });
 }
 
+test("deleting a local practice draft never writes a cloud tombstone", async () => {
+    const { context } = fixture();
+    const removed: string[] = [];
+    let requests = 0;
+    await handler("discardDocument", {
+        ...context, documents: [{ id: "local", source: { key: "sample:autumn-river" } }],
+        deletedDocumentIdsRef: { current: new Map() }, syncedVersionsRef: { current: new Map() }, syncTasksRef: { current: new Map() },
+        removeDocument: (id: string) => removed.push(id),
+        deleteColorAlchemyDocument: () => { requests++; return { deleted: { deletedAt: "2026-01-01" } }; },
+    })("local");
+    expect(removed).toEqual(["local"]);
+    expect(requests).toBe(0);
+});
+
 test("late deletion failure cannot restore an old draft into the next account", async () => {
     const f = fixture();
     const pendingDelete = deferred<{ deleted: { deletedAt: string } }>();
     const merges: unknown[] = [];
     const started = deferred<void>();
     const context = { ...f.context,
-        documents: [{ id: "draft-a" }], deletedDocumentIdsRef: { current: new Map() }, syncedVersionsRef: { current: new Map() }, syncTasksRef: { current: new Map() },
+        documents: [{ id: "draft-a", source: { storageKey: "cloud-image" } }], deletedDocumentIdsRef: { current: new Map() }, syncedVersionsRef: { current: new Map() }, syncTasksRef: { current: new Map() },
         removeDocument: () => {}, mergeDocuments: (items: unknown) => merges.push(items),
         deleteColorAlchemyDocument: () => { started.resolve(); return pendingDelete.promise; },
     };

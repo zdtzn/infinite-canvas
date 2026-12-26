@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Maximize, Minus, MoveHorizontal, Pipette, Plus, ScanSearch, Trash2 } from "lucide-react";
+import { Expand, Maximize, Minimize, Minus, MoveHorizontal, Pipette, Plus, ScanSearch } from "lucide-react";
 import { Segmented, Tooltip } from "antd";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { userFacingErrorMessage } from "@/lib/friendly-error";
 
+import { measurePreview, sampleFrame, type PreviewStats } from "./preview-sample";
 import { analyzedColorFromRgb } from "./color-engine";
 import { createColorPreviewWorkerClient, type ColorPreviewWorkerClient } from "./color-preview-worker-client";
 import { analyzeLoadedColorImage, drawOriginalColorPreview, loadColorImage, renderColorPreview, type LoadedColorImage } from "./renderer";
@@ -24,7 +25,10 @@ export function ColorPreviewStage({
     onViewModeChange,
     onAnalysis,
     onPickColor,
-    onRemove,
+    onSample,
+    onStats,
+    focused,
+    onFocusToggle,
 }: {
     source: ColorAlchemySource;
     settings: ColorSettings;
@@ -33,7 +37,10 @@ export function ColorPreviewStage({
     onViewModeChange: (mode: "adjusted" | "original" | "split") => void;
     onAnalysis: (analysis: ColorAnalysis) => void;
     onPickColor: (color: AnalyzedColor) => void;
-    onRemove?: () => void;
+    onSample: (sample: ImageData | null) => void;
+    onStats: (stats: PreviewStats) => void;
+    focused: boolean;
+    onFocusToggle: () => void;
 }) {
     const copyText = useCopyText();
     const stageRef = useRef<HTMLDivElement>(null);
@@ -43,13 +50,24 @@ export function ColorPreviewStage({
     const [containerSize, setContainerSize] = useState({ width: 1, height: 1 });
     const [dimensions, setDimensions] = useState<PreviewDimensions | null>(null);
     const [compare, setCompare] = useState(50);
-    const splitVisible = viewMode === "split" && !forceOriginal;
+    const splitRequested = viewMode === "split" && !forceOriginal;
     const [zoom, setZoom] = useState(1);
     const [pan, setPan] = useState({ x: 0, y: 0 });
     const [loading, setLoading] = useState(true);
-    const [rendering, setRendering] = useState(false);
+    const [renderPhase, setRenderPhase] = useState<"ready" | "rendering" | "settling">("ready");
     const [error, setError] = useState("");
+    const splitVisible = splitRequested && !error;
+    const showOriginal = !!error || forceOriginal || viewMode === "original";
+    const [reload, setReload] = useState(0);
+    const updateStats = useCallback(
+        (canvas: HTMLCanvasElement) => {
+            const preview = sampleFrame(canvas);
+            onStats(preview && measurePreview(preview));
+        },
+        [onStats],
+    );
     const [eyedropperActive, setEyedropperActive] = useState(false);
+    const [pendingPick, setPendingPick] = useState<{ u: number; v: number; settings: ColorSettings; generation: number } | null>(null);
     const [colorSample, setColorSample] = useState<{ color: AnalyzedColor; origin: string; x: number; y: number; u: number; v: number } | null>(null);
     const sampleCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const magnifierRef = useRef<HTMLCanvasElement>(null);
@@ -69,7 +87,15 @@ export function ColorPreviewStage({
         const worker = previewWorkerRef.current;
         if (worker) {
             try {
-                const frame = await worker.render(renderSettings, maxEdge);
+                // Browsers without OffscreenCanvas can still apply the pixel filters in a worker.
+                let input: ImageData | undefined;
+                if (worker.needsPixels) {
+                    drawOriginalColorPreview(loaded, canvas, maxEdge);
+                    const source = canvas.getContext("2d", { willReadFrequently: true });
+                    if (!source) throw new Error("无法读取预览图像");
+                    input = source.getImageData(0, 0, canvas.width, canvas.height);
+                }
+                const frame = await worker.render(renderSettings, maxEdge, input);
                 canvas.width = frame.width;
                 canvas.height = frame.height;
                 const context = canvas.getContext("2d", { alpha: true });
@@ -100,7 +126,7 @@ export function ColorPreviewStage({
             const processingCanvas = processingCanvasRef.current || document.createElement("canvas");
             processingCanvasRef.current = processingCanvas;
             renderInFlightRef.current = true;
-            setRendering(true);
+            setRenderPhase("rendering");
 
             void renderPreviewFrame(loaded, processingCanvas, renderSettings, maxEdge)
                 .then(() => {
@@ -112,20 +138,23 @@ export function ColorPreviewStage({
                     context.clearRect(0, 0, canvas.width, canvas.height);
                     context.drawImage(processingCanvas, 0, 0);
                     lastRenderedSettingsRef.current = renderSettings;
+                    if (maxEdge === 1_400 && settingsRef.current === renderSettings) updateStats(processingCanvas);
                     setError("");
                 })
                 .catch((reason) => {
-                    if (generation === sourceGenerationRef.current) setError(reason instanceof Error ? reason.message : "调色预览失败");
+                    if (generation !== sourceGenerationRef.current || settingsRef.current !== renderSettings) return;
+                    onStats(null);
+                    setError(reason instanceof Error ? reason.message : "调色预览失败");
                 })
                 .finally(() => {
                     renderInFlightRef.current = false;
                     const queued = queuedRenderRef.current;
                     queuedRenderRef.current = null;
                     if (queued) requestPreviewRender(queued.maxEdge, queued.generation);
-                    else if (generation === sourceGenerationRef.current) setRendering(false);
+                    else if (generation === sourceGenerationRef.current) setRenderPhase(maxEdge === 1_400 ? "ready" : "settling");
                 });
         },
-        [renderPreviewFrame],
+        [onStats, renderPreviewFrame, updateStats],
     );
 
     useEffect(() => {
@@ -160,7 +189,7 @@ export function ColorPreviewStage({
         previewTimerRef.current = null;
         settleTimerRef.current = null;
         setLoading(true);
-        setRendering(false);
+        setRenderPhase("ready");
         setError("");
         setDimensions(null);
         originalCanvasRef.current?.getContext("2d")?.clearRect(0, 0, originalCanvasRef.current.width, originalCanvasRef.current.height);
@@ -179,12 +208,15 @@ export function ColorPreviewStage({
                 const adjustedCanvas = adjustedCanvasRef.current;
                 if (!originalCanvas || !adjustedCanvas) return;
                 const preview = drawOriginalColorPreview(loaded, originalCanvas);
-                const previewWorker = createColorPreviewWorkerClient();
-                if (previewWorker) {
+                setDimensions({ ...preview, naturalWidth: loaded.width, naturalHeight: loaded.height });
+                onAnalysis(analyzeLoadedColorImage(loaded));
+                onSample(sampleFrame(originalCanvas));
+                const previewWorker = createColorPreviewWorkerClient({ allowPixelInput: true });
+                previewWorkerRef.current = previewWorker;
+                if (previewWorker && !previewWorker.needsPixels) {
                     const originalContext = originalCanvas.getContext("2d", { alpha: true, willReadFrequently: true });
                     if (!originalContext) throw new Error("当前浏览器无法初始化后台预览");
                     previewWorker.initialize(originalContext.getImageData(0, 0, originalCanvas.width, originalCanvas.height));
-                    previewWorkerRef.current = previewWorker;
                 }
                 const renderSettings = settingsRef.current;
                 const initialCanvas = document.createElement("canvas");
@@ -196,8 +228,7 @@ export function ColorPreviewStage({
                 if (!adjustedContext) throw new Error("当前浏览器无法预览调色结果");
                 adjustedContext.drawImage(initialCanvas, 0, 0);
                 lastRenderedSettingsRef.current = renderSettings;
-                setDimensions({ ...preview, naturalWidth: loaded.width, naturalHeight: loaded.height });
-                onAnalysis(analyzeLoadedColorImage(loaded));
+                if (settingsRef.current === renderSettings) updateStats(initialCanvas);
                 setLoading(false);
             })
             .catch((reason) => {
@@ -213,11 +244,11 @@ export function ColorPreviewStage({
             loadedRef.current?.dispose();
             loadedRef.current = null;
         };
-    }, [renderPreviewFrame, source.key, source.storageKey, source.url]);
+    }, [renderPreviewFrame, reload, source.key, source.storageKey, source.url]);
 
     useEffect(() => {
         settingsRef.current = settings;
-        if (loading || lastRenderedSettingsRef.current === settings) return;
+        if (loading || (lastRenderedSettingsRef.current === settings && !renderInFlightRef.current)) return;
         const generation = sourceGenerationRef.current;
         const elapsed = performance.now() - lastPreviewStartedRef.current;
         if (previewTimerRef.current === null) {
@@ -227,7 +258,7 @@ export function ColorPreviewStage({
                     lastPreviewStartedRef.current = performance.now();
                     requestPreviewRender(640, generation);
                 },
-                Math.max(0, 72 - elapsed),
+                Math.max(0, (previewWorkerRef.current ? 33 : 72) - elapsed),
             );
         }
         if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
@@ -247,23 +278,28 @@ export function ColorPreviewStage({
 
     const fit = useMemo(() => {
         if (!dimensions) return { width: 1, height: 1 };
-        const horizontalPadding = containerSize.width < 640 ? 32 : 88;
-        const verticalPadding = 136;
-        const availableWidth = Math.max(120, containerSize.width - horizontalPadding);
-        const availableHeight = Math.max(120, containerSize.height - verticalPadding);
+        const horizontalPadding = containerSize.width < 640 ? 24 : 56;
+        const verticalPadding = containerSize.height < 330 ? 92 : 112;
+        const availableWidth = Math.max(1, containerSize.width - horizontalPadding);
+        const availableHeight = Math.max(1, containerSize.height - verticalPadding);
         const scale = Math.min(availableWidth / dimensions.width, availableHeight / dimensions.height);
         return { width: Math.max(1, dimensions.width * scale), height: Math.max(1, dimensions.height * scale) };
     }, [containerSize, dimensions]);
 
-    const setZoomAroundCenter = useCallback((next: number) => {
-        setZoom(Math.min(8, Math.max(0.25, next)));
+    // 100% is measured against the source dimensions, including very small icons and large photos on phones.
+    const nativeZoom = dimensions ? dimensions.naturalWidth / fit.width : 1;
+    const setZoomAroundCenter = (next: number) => {
+        setZoom(Math.min(Math.max(8, nativeZoom), Math.max(Math.min(0.25, nativeZoom), next)));
         if (next <= 1) setPan({ x: 0, y: 0 });
-    }, []);
-
-    const showAtOneHundredPercent = () => {
-        if (!dimensions || !fit.width) return;
-        setZoomAroundCenter(Math.min(8, dimensions.naturalWidth / fit.width));
     };
+    const frameWidth = fit.width * zoom;
+    const frameHeight = fit.height * zoom;
+    const limitPan = (value: number, size: number, fitSize: number) => {
+        const range = Math.max(0, (size - fitSize) / 2);
+        return Math.min(range, Math.max(-range, value));
+    };
+    const offsetX = limitPan(pan.x, frameWidth, fit.width);
+    const offsetY = limitPan(pan.y, frameHeight, fit.height);
 
     const updateCompare = (clientX: number) => {
         const frame = stageRef.current?.querySelector<HTMLElement>("[data-color-preview-frame]");
@@ -272,22 +308,13 @@ export function ColorPreviewStage({
         setCompare(Math.min(100, Math.max(0, ((clientX - rect.left) / Math.max(1, rect.width)) * 100)));
     };
 
-    const sampleColor = (clientX: number, clientY: number) => {
-        const frame = stageRef.current?.querySelector<HTMLElement>("[data-color-preview-frame]");
-        if (!frame || !dimensions) return;
-        const rect = frame.getBoundingClientRect();
-        const localX = clientX - rect.left;
-        const localY = clientY - rect.top;
-        if (localX < 0 || localY < 0 || localX > rect.width || localY > rect.height) return;
-        const inAdjustedPreview = !forceOriginal && (viewMode === "adjusted" || (viewMode === "split" && localX <= rect.width * (compare / 100)));
+    const readSample = useCallback((u: number, v: number, inAdjustedPreview: boolean) => {
         const canvas = inAdjustedPreview ? adjustedCanvasRef.current : originalCanvasRef.current;
         const loaded = loadedRef.current;
-        if (!canvas || !loaded || loading || (inAdjustedPreview && rendering)) return;
+        if (!canvas || !loaded) return;
         // Read original pixels directly; adjusted samples match the displayed frame.
         const width = inAdjustedPreview ? canvas.width : loaded.width;
         const height = inAdjustedPreview ? canvas.height : loaded.height;
-        const u = localX / Math.max(1, rect.width);
-        const v = localY / Math.max(1, rect.height);
         const x = Math.min(width - 1, Math.max(0, Math.floor(u * width)));
         const y = Math.min(height - 1, Math.max(0, Math.floor(v * height)));
         const sampleCanvas = sampleCanvasRef.current || document.createElement("canvas");
@@ -309,14 +336,44 @@ export function ColorPreviewStage({
         }
         setColorSample(sample);
         return sample;
+    }, []);
+
+    const sampleColor = (clientX: number, clientY: number, pick = false) => {
+        const frame = stageRef.current?.querySelector<HTMLElement>("[data-color-preview-frame]");
+        if (!frame || !dimensions || loading) return;
+        const rect = frame.getBoundingClientRect();
+        const u = (clientX - rect.left) / Math.max(1, rect.width);
+        const v = (clientY - rect.top) / Math.max(1, rect.height);
+        if (u < 0 || v < 0 || u > 1 || v > 1) return;
+        const adjusted = !showOriginal && (viewMode === "adjusted" || (viewMode === "split" && u <= compare / 100));
+        // The 640px frame can blend adjacent colors. Sample only the settled preview.
+        if (adjusted && (renderPhase !== "ready" || lastRenderedSettingsRef.current !== settings)) {
+            if (pick) setPendingPick({ u, v, settings, generation: sourceGenerationRef.current });
+            return;
+        }
+        const sample = readSample(u, v, adjusted);
+        if (pick && sample) {
+            setPendingPick(null);
+            onPickColor(sample.color);
+            setEyedropperActive(false);
+        }
     };
 
-    const pickColor = (clientX: number, clientY: number) => {
-        const sample = sampleColor(clientX, clientY);
-        if (!sample) return;
-        onPickColor(sample.color);
-        setEyedropperActive(false);
-    };
+    // A tap during a render belongs to this image and these settings only.
+    useEffect(() => {
+        if (!pendingPick) return;
+        if (!eyedropperActive || loading || error || showOriginal || pendingPick.settings !== settings || pendingPick.generation !== sourceGenerationRef.current) {
+            setPendingPick(null);
+            return;
+        }
+        if (renderPhase !== "ready" || lastRenderedSettingsRef.current !== settings) return;
+        const sample = readSample(pendingPick.u, pendingPick.v, true);
+        setPendingPick(null);
+        if (sample) {
+            onPickColor(sample.color);
+            setEyedropperActive(false);
+        }
+    }, [pendingPick, eyedropperActive, loading, error, showOriginal, renderPhase, settings, readSample, onPickColor]);
 
     const handlePointerMove = (event: React.PointerEvent) => {
         const pointer = pointerRef.current;
@@ -328,21 +385,25 @@ export function ColorPreviewStage({
     const stopPointer = (event: React.PointerEvent) => {
         if (pointerRef.current?.pointerId !== event.pointerId) return;
         pointerRef.current = null;
-        event.currentTarget.releasePointerCapture?.(event.pointerId);
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     };
 
     return (
         <div
             ref={stageRef}
-            className="color-preview-stage relative h-full min-h-0 overflow-hidden bg-[#0e1012]"
+            className="color-preview-stage relative min-h-0 overflow-hidden"
             onPointerMove={handlePointerMove}
             onPointerUp={stopPointer}
             onPointerCancel={stopPointer}
+            onLostPointerCapture={stopPointer}
             onWheel={(event) => {
-                event.preventDefault();
+                if (event.ctrlKey || !event.deltaY) return;
                 setZoomAroundCenter(zoom * (event.deltaY > 0 ? 0.9 : 1.1));
             }}
         >
+            <button type="button" className="lc-focus color-toolbar-icon" aria-label={focused ? "退出专注预览" : "专注预览"} title={focused ? "退出专注预览 (Esc)" : "专注预览 (F)"} aria-pressed={focused} onClick={onFocusToggle}>
+                {focused ? <Minimize size={17} /> : <Expand size={17} />}
+            </button>
             <div className="color-preview-mode" onWheel={(event) => event.stopPropagation()}>
                 <Segmented
                     aria-label="预览模式"
@@ -363,22 +424,23 @@ export function ColorPreviewStage({
                         if (eyedropperActive) sampleColor(event.clientX, event.clientY);
                     }}
                     className="relative shrink-0 overflow-hidden bg-black shadow-[0_26px_90px_rgba(0,0,0,.48)]"
-                    style={{ width: fit.width, height: fit.height, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: "center", cursor: eyedropperActive ? "crosshair" : zoom > 1 ? "grab" : "default" }}
+                    style={{ width: frameWidth, height: frameHeight, transform: `translate(${offsetX}px, ${offsetY}px)`, cursor: eyedropperActive ? "crosshair" : zoom > 1 ? "grab" : "default" }}
                     onPointerDown={(event) => {
+                        if (!event.isPrimary || event.button !== 0 || pointerRef.current) return;
                         if (eyedropperActive) {
                             event.preventDefault();
                             event.stopPropagation();
-                            pickColor(event.clientX, event.clientY);
+                            sampleColor(event.clientX, event.clientY, true);
                             return;
                         }
                         if (zoom <= 1 || (event.target as HTMLElement).closest("[data-compare-handle]")) return;
                         event.currentTarget.setPointerCapture(event.pointerId);
-                        pointerRef.current = { mode: "pan", pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, panX: pan.x, panY: pan.y };
+                        pointerRef.current = { mode: "pan", pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, panX: offsetX, panY: offsetY };
                     }}
                 >
                     <canvas ref={originalCanvasRef} className="absolute inset-0 h-full w-full" aria-label="原图" />
-                    <div className="absolute inset-y-0 left-0 overflow-hidden" style={{ width: forceOriginal || viewMode === "original" ? 0 : splitVisible ? `${compare}%` : "100%" }}>
-                        <canvas ref={adjustedCanvasRef} className="absolute inset-0 h-full max-w-none" style={{ width: fit.width, height: fit.height }} aria-label="调色结果" />
+                    <div className="absolute inset-y-0 left-0 overflow-hidden" style={{ width: showOriginal ? 0 : splitVisible ? `${compare}%` : "100%" }}>
+                        <canvas ref={adjustedCanvasRef} className="absolute inset-0 h-full max-w-none" style={{ width: frameWidth, height: frameHeight }} aria-label="调色结果" />
                     </div>
                     {colorSample ? (
                         <span
@@ -404,10 +466,10 @@ export function ColorPreviewStage({
                                 setCompare((value) => (event.key === "Home" ? 0 : event.key === "End" ? 100 : Math.min(100, Math.max(0, value + (event.key === "ArrowLeft" ? -2 : 2)))));
                             }}
                             onPointerDown={(event) => {
-                                if (eyedropperActive) return;
+                                if (eyedropperActive || !event.isPrimary || event.button !== 0 || pointerRef.current) return;
                                 event.stopPropagation();
                                 event.currentTarget.setPointerCapture(event.pointerId);
-                                pointerRef.current = { mode: "compare", pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, panX: pan.x, panY: pan.y };
+                                pointerRef.current = { mode: "compare", pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, panX: offsetX, panY: offsetY };
                                 updateCompare(event.clientX);
                             }}
                         >
@@ -417,7 +479,7 @@ export function ColorPreviewStage({
                             </span>
                         </button>
                     ) : null}
-                    {forceOriginal || viewMode === "original" ? (
+                    {showOriginal ? (
                         <span className="absolute left-3 top-3 rounded bg-black/55 px-2 py-1 text-[10px] font-medium text-white/78 backdrop-blur-md">原图</span>
                     ) : (
                         <>
@@ -452,7 +514,7 @@ export function ColorPreviewStage({
                                 ) : null}
                             </>
                         ) : null}
-                        {eyedropperActive && rendering ? <p className="mt-1 text-amber-200">预览更新中，请稍后取调整后的颜色</p> : null}
+                        {eyedropperActive && (pendingPick || renderPhase !== "ready") ? <p className="mt-1 text-amber-200">{pendingPick ? "已记下取色位置，等待预览更新" : "预览更新中，点击后自动取色"}</p> : null}
                     </div>
                     {!eyedropperActive ? (
                         <button type="button" aria-label="关闭取色结果" className="pointer-events-auto self-start p-2" onClick={() => setColorSample(null)}>
@@ -462,7 +524,7 @@ export function ColorPreviewStage({
                 </div>
             </div>
 
-            <div className="color-preview-controls absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-md border border-white/10 bg-black/55 p-1 text-white/80 backdrop-blur-xl">
+            <div className="color-preview-controls">
                 <PreviewButton title={eyedropperActive ? "取消吸色" : "吸取画面颜色"} icon={<Pipette className="size-4" />} active={eyedropperActive} onClick={() => setEyedropperActive((value) => !value)} />
                 <span className="mx-1 h-4 w-px bg-white/10" />
                 <PreviewButton title="缩小" icon={<Minus className="size-4" />} onClick={() => setZoomAroundCenter(zoom / 1.2)} />
@@ -472,33 +534,22 @@ export function ColorPreviewStage({
                 <PreviewButton title="放大" icon={<Plus className="size-4" />} onClick={() => setZoomAroundCenter(zoom * 1.2)} />
                 <span className="mx-1 h-4 w-px bg-white/10" />
                 <PreviewButton title="适应窗口" icon={<Maximize className="size-4" />} onClick={() => setZoomAroundCenter(1)} />
-                <PreviewButton title="100% 查看" icon={<ScanSearch className="size-4" />} onClick={showAtOneHundredPercent} />
+                <PreviewButton title="100% 查看" icon={<ScanSearch className="size-4" />} onClick={() => setZoomAroundCenter(nativeZoom)} />
             </div>
 
-            {onRemove ? (
-                <button
-                    type="button"
-                    onClick={onRemove}
-                    className="absolute right-2 top-2 z-20 inline-flex size-10 items-center justify-center rounded-md text-white/60 transition hover:bg-white/10 hover:text-red-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                    aria-label="移除当前图片"
-                    title="移除当前图片"
-                >
-                    <Trash2 className="size-4" aria-hidden="true" />
-                </button>
-            ) : null}
             {loading ? (
                 <div className="absolute inset-0 grid place-items-center bg-[#0e1012]/88 text-white/70">
                     <div className="color-processing-status">正在载入画面…</div>
                 </div>
             ) : null}
-            {rendering && !loading ? (
-                <div role="status" className="color-processing-status absolute bottom-16 left-4 rounded bg-black/70 px-2.5 py-1.5">
-                    正在更新预览…
-                </div>
-            ) : null}
+            {renderPhase === "rendering" && !loading ? <PreviewProgress /> : null}
             {error ? (
-                <div className="absolute left-1/2 top-4 max-w-[calc(100%_-_2rem)] -translate-x-1/2 rounded-md border border-white/15 bg-black/70 px-3 py-2 text-xs text-white/80 backdrop-blur-md">
-                    <p role="status">{userFacingErrorMessage(error, "暂时无法预览调色结果，请重新选择图片或滤镜")}</p>
+                <div className="absolute z-20 left-1/2 top-1/2 max-h-[85%] w-96 max-w-[calc(100%_-_2rem)] -translate-y-1/2 overflow-y-auto -translate-x-1/2 rounded-md border border-white/15 bg-black/70 px-3 py-2 text-xs text-white/80 backdrop-blur-md">
+                    <p role="status">{userFacingErrorMessage(error, "暂时无法预览调色结果，请重试或更换滤镜")}</p>
+                    {dimensions && <p>当前显示原图，调整记录仍保留。</p>}
+                    <button type="button" className="mt-1 min-h-10 underline underline-offset-4" onClick={() => setReload((n) => n + 1)}>
+                        重新加载预览
+                    </button>
                     <details>
                         <summary className="min-h-11 cursor-pointer py-3">查看详情</summary>
                         <p className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words">{error}</p>
@@ -509,15 +560,25 @@ export function ColorPreviewStage({
     );
 }
 
+// Keep brief worker updates silent. Eyedropper safety still uses the actual rendering state.
+function PreviewProgress() {
+    const [visible, setVisible] = useState(false);
+    useEffect(() => {
+        const timer = window.setTimeout(() => setVisible(true), 180);
+        return () => window.clearTimeout(timer);
+    }, []);
+    if (!visible) return null;
+    return (
+        <div role="status" className="color-processing-status absolute bottom-16 left-4 rounded bg-black/70 px-2.5 py-1.5">
+            正在更新预览…
+        </div>
+    );
+}
+
 function PreviewButton({ title, icon, onClick, active = false }: { title: string; icon: React.ReactNode; onClick: () => void; active?: boolean }) {
     return (
         <Tooltip title={title}>
-            <button
-                type="button"
-                className={`grid size-8 place-items-center rounded transition hover:bg-white/10 hover:text-white ${active ? "bg-[#d7b46a] text-[#18140d] hover:bg-[#e5c783] hover:text-[#18140d]" : ""}`}
-                onClick={onClick}
-                aria-label={title}
-            >
+            <button type="button" className="color-toolbar-icon" aria-pressed={active} onClick={onClick} aria-label={title}>
                 {icon}
             </button>
         </Tooltip>

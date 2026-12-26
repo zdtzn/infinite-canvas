@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { transferPlacement } from "./transfer-placement";
+import { canvasTransferWidth, transferPlacement } from "./transfer-placement";
+
+test("the layers panel consumes desktop space but overlays a narrow canvas", () => {
+    const panel = { width: 280, panelOpen: true };
+    expect(canvasTransferWidth(1280, panel)).toBe(999);
+    expect(canvasTransferWidth(1280, { ...panel, panelOpen: false })).toBe(1280);
+    expect(canvasTransferWidth(768, { width: 480, panelOpen: true })).toBe(287);
+    expect(canvasTransferWidth(767, panel)).toBe(767);
+});
 
 const size = { width: 640, height: 360 };
 const origin = { x: 0, y: 0, k: 1 };
@@ -25,3 +33,27 @@ test("avoid overlap with a row beyond the viewport while leaving existing nodes 
     expect(JSON.stringify(nodes)).toBe(before);
     expect(nodes.every(n => Math.abs(position.x - n.position.x) >= size.width || Math.abs(position.y - n.position.y) >= size.height)).toBe(true);
 });
+
+for (const view of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    test(`return from color editing at ${view.width}px: follow the original even when the camera points elsewhere`, () => {
+        const source = { ...size, position: { x: 8_000, y: -3_000 } };
+        const unrelated = { ...size, position: { x: 0, y: 0 } };
+        const result = transferPlacement(view, origin, [source, unrelated], size, source);
+        if (view.width < 720) {
+            expect(result.position.y).toBeGreaterThan(source.position.y + size.height);
+            expect(result.position.x).toBe(source.position.x);
+        } else {
+            expect(result.position.x).toBeGreaterThan(source.position.x + size.width);
+            expect(result.position.y).toBe(source.position.y);
+        }
+        const { x, y, k } = result.viewport;
+        for (const p of [source.position, result.position]) {
+            expect(x + p.x * k).toBeGreaterThan(0);
+            expect(y + p.y * k).toBeGreaterThan(70);
+            expect(x + (p.x + size.width) * k).toBeLessThan(view.width);
+            expect(y + (p.y + size.height) * k).toBeLessThan(view.height - 70);
+        }
+        const again = transferPlacement(view, origin, [source, unrelated, { ...size, position: result.position }], size, source);
+        expect(again.position).not.toEqual(result.position);
+    });
+}

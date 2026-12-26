@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Slider, Tooltip } from "antd";
 import { RotateCcw } from "lucide-react";
 
@@ -21,7 +21,7 @@ export function ColorAdjustmentRow({ label, value, onChange, onCommit, min = -10
     const pendingValueRef = useRef<number | null>(null);
     const skipBlurRef = useRef(false);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         setDraft(String(Math.round(value)));
         setSliderValue(value);
     }, [value]);
@@ -64,6 +64,10 @@ export function ColorAdjustmentRow({ label, value, onChange, onCommit, min = -10
             setDraft(String(Math.round(value)));
             return;
         }
+        if (parsed === Math.round(value)) {
+            setDraft(String(Math.round(value)));
+            return;
+        }
         const next = Math.min(max, Math.max(min, parsed));
         setSliderValue(next);
         onChange(next);
@@ -83,15 +87,15 @@ export function ColorAdjustmentRow({ label, value, onChange, onCommit, min = -10
     };
 
     return (
-        <div className={`color-adjustment-row${spectrum ? " color-adjustment-row--spectrum" : ""}`}>
+        <div data-edited={value !== defaultValue} className={`color-adjustment-row${spectrum ? " color-adjustment-row--spectrum" : ""}`}>
             <Tooltip title={hint || `${label}：输入数值或拖动滑杆，右侧按钮恢复默认值。`}>
-                <span className="color-adjustment-label" tabIndex={0}>
+                <span className="color-adjustment-label" tabIndex={0} onDoubleClick={reset}>
                     {label}
                 </span>
             </Tooltip>
             <div className="color-adjustment-slider-wrap">
                 {spectrum ? <span className="color-adjustment-spectrum" style={{ background: spectrum }} aria-hidden="true" /> : null}
-                <Slider min={min} max={max} value={sliderValue} tooltip={{ open: false }} onChange={scheduleChange} onChangeComplete={commitSlider} aria-label={label} />
+                <Slider min={min} max={max} value={sliderValue} tooltip={{ open: false }} onChange={scheduleChange} onChangeComplete={commitSlider} ariaLabelForHandle={label} />
             </div>
             <input
                 className="color-adjustment-value"

@@ -74,3 +74,60 @@ describe("Color Alchemy engine", () => {
         expect(formatColorValue(color, "hsl")).toBe("hsl(30, 100%, 50%)");
     });
 });
+
+describe("RGB point curves", () => {
+    test("combines the master curve with only the selected channel and skips transparent pixels", () => {
+        const settings = createDefaultColorSettings();
+        settings.curves.rgb = [
+            { x: 0, y: 0 },
+            { x: 0.5, y: 0.75 },
+            { x: 1, y: 1 },
+        ];
+        settings.curves.red = [
+            { x: 0, y: 0 },
+            { x: 1, y: 0.5 },
+        ];
+        const pixels = imageData([128, 128, 128, 255, 10, 32, 40, 0, 255, 255, 255, 200]);
+        applyColorSettingsToImageData(pixels, 3, 1, settings);
+        expect([...pixels.data]).toEqual([96, 192, 192, 255, 10, 32, 40, 0, 128, 255, 255, 200]);
+    });
+
+    test("uses the same mapping in full and tiled rendering and leaves neutral channels unchanged", () => {
+        const settings = createDefaultColorSettings();
+        settings.curves.green = [
+            { x: 0, y: 1 },
+            { x: 1, y: 0 },
+        ];
+        settings.curves.blue = [
+            { x: 0, y: 0.2 },
+            { x: 1, y: 0.2 },
+        ];
+        const pixels = imageData([103, 80, 50, 255, 140, 222, 210, 255]);
+        const last = imageData([...pixels.data.slice(4)]);
+        applyColorSettingsToImageData(pixels, 2, 1, settings);
+        applyColorSettingsToImageData(last, 1, 1, settings, 1, 0, 2, 1);
+        expect([...pixels.data]).toEqual([103, 175, 51, 255, 140, 33, 51, 255]);
+        expect([...last.data]).toEqual([...pixels.data.slice(4)]);
+    });
+});
+
+test("borrow strength interpolates only affected fields and takes the shorter hue path", () => {
+    const source = extractColorAnalysis(imageData([30, 50, 120, 255]));
+    const reference = extractColorAnalysis(imageData([225, 110, 50, 255]));
+    const original = createDefaultColorSettings();
+    original.splitTone.shadowHue = 350;
+    original.splitTone.shadowSaturation = 10;
+    original.sharpen = 34;
+    original.preset = "quick-clear";
+    reference.palette.secondary.hsl[0] = 10;
+    const full = deriveBorrowedColorSettings(source, reference, original);
+    const half = deriveBorrowedColorSettings(source, reference, original, 50);
+    expect(deriveBorrowedColorSettings(source, reference, original, -1)).toEqual(original);
+    expect(deriveBorrowedColorSettings(source, reference, original, 101)).toEqual(full);
+    expect(half.temperature).toBeCloseTo(full.temperature / 2);
+    expect(half.splitTone.shadowHue).toBe(0);
+    expect(half.sharpen).toBe(34);
+    expect(half.preset).toBeNull();
+    expect(original.splitTone.shadowHue).toBe(350);
+    expect(original.preset).toBe("quick-clear");
+});

@@ -1,7 +1,7 @@
 import { COLOR_CURVE_CHANNELS, COLOR_HSL_CHANNELS, type ColorCurve, type ColorCurvePoint, type ColorSettings, type ColorSettingsPatch, type HslAdjustment } from "./types";
 
 const ZERO_HSL: HslAdjustment = { hue: 0, saturation: 0, lightness: 0 };
-const MAX_CURVE_POINTS = 16;
+export const MAX_CURVE_POINTS = 16;
 const LEGACY_CURVE_SAMPLES = [0, 0.25, 0.5, 0.75, 1] as const;
 
 export function createDefaultColorCurve(): ColorCurve {
@@ -151,7 +151,7 @@ function normalizeCurve(value: unknown): ColorCurve {
     else unique[0].x = 0;
     if (unique.at(-1)!.x < 0.999) unique.push({ x: 1, y: 1 });
     else unique[unique.length - 1].x = 1;
-    return unique;
+    return unique.length <= MAX_CURVE_POINTS ? unique : [...unique.slice(0, MAX_CURVE_POINTS - 1), unique[unique.length - 1]];
 }
 
 function normalizeCurvePoint(value: unknown): ColorCurvePoint | null {

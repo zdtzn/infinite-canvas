@@ -14,6 +14,7 @@ type RenderRequest = {
     id: number;
     settings: ColorSettings;
     maxEdge: number;
+    frame?: { width: number; height: number; pixels: ArrayBuffer };
 };
 
 type PreviewRequest = InitializeRequest | RenderRequest;
@@ -53,19 +54,26 @@ function initialize(request: InitializeRequest) {
     }
 }
 
+function readPreview(request: RenderRequest) {
+    const frame = request.frame;
+    if (frame) return new ImageData(new Uint8ClampedArray(frame.pixels), frame.width, frame.height);
+    if (!sourceCanvas || !sourceWidth || !sourceHeight) throw new Error(initializationError || "后台预览尚未初始化");
+    const { width, height } = fitDimensions(sourceWidth, sourceHeight, request.maxEdge);
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext("2d", { alpha: true, willReadFrequently: true });
+    if (!context) throw new Error("无法创建后台预览画布");
+    context.drawImage(sourceCanvas, 0, 0, width, height);
+    return context.getImageData(0, 0, width, height);
+}
+
 async function render(request: RenderRequest) {
     try {
-        if (!sourceCanvas || !sourceWidth || !sourceHeight) throw new Error(initializationError || "后台预览尚未初始化");
-        const dimensions = fitDimensions(sourceWidth, sourceHeight, request.maxEdge);
-        const canvas = new OffscreenCanvas(dimensions.width, dimensions.height);
-        const context = canvas.getContext("2d", { alpha: true, willReadFrequently: true });
-        if (!context) throw new Error("无法创建后台预览画布");
-        context.drawImage(sourceCanvas, 0, 0, dimensions.width, dimensions.height);
-        const imageData = context.getImageData(0, 0, dimensions.width, dimensions.height);
+        const imageData = readPreview(request);
+        const { width, height } = imageData;
         const lut = await loadFilmLut(request.settings.lutId);
-        applyColorSettingsToImageData(imageData, dimensions.width, dimensions.height, request.settings, 0, 0, dimensions.width, dimensions.height, lut);
+        applyColorSettingsToImageData(imageData, width, height, request.settings, 0, 0, width, height, lut);
         const pixels = imageData.data.buffer;
-        scope.postMessage({ type: "rendered", id: request.id, ok: true, width: dimensions.width, height: dimensions.height, pixels }, [pixels]);
+        scope.postMessage({ type: "rendered", id: request.id, ok: true, width, height, pixels }, [pixels]);
     } catch (error) {
         scope.postMessage({ type: "rendered", id: request.id, ok: false, error: error instanceof Error ? error.message : "后台预览失败" });
     }

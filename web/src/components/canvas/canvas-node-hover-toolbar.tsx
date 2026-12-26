@@ -43,6 +43,7 @@ type CanvasNodeHoverToolbarProps = {
     onRetry: (node: CanvasNodeData) => void;
     onToggleFreeResize: (node: CanvasNodeData) => void;
     onDelete: (node: CanvasNodeData) => void;
+    pendingImageUploads?: boolean;
     extraTools?: CanvasNodeToolbarItem[];
 };
 
@@ -54,6 +55,7 @@ type ToolbarTool = {
     onClick: () => void;
     active?: boolean;
     danger?: boolean;
+    disabled?: boolean;
 };
 
 export function CanvasNodeHoverToolbar({
@@ -81,6 +83,7 @@ export function CanvasNodeHoverToolbar({
     onRetry,
     onToggleFreeResize,
     onDelete,
+    pendingImageUploads = false,
     extraTools = [],
 }: CanvasNodeHoverToolbarProps) {
     const [quickImageToolIds, setQuickImageToolIds] = useState<ImageQuickToolId[]>(defaultImageQuickToolIds);
@@ -160,14 +163,18 @@ export function CanvasNodeHoverToolbar({
         copyText(prompt, "提示词已复制");
     };
     const imageTools = buildImageToolbarTools(node, { onUpload, onToggleFreeResize, onMaskEdit, onCrop, onSplit, onUpscale, onAngle, onLighting, onViewImage, onCopyPrompt: copyImagePrompt, onReversePrompt });
+    // Leaving the canvas cancels unfinished file imports and revokes their preview URLs.
+    const waitingForImages = pendingImageUploads || Boolean(node.metadata?.uploading);
     const colorAlchemyTool: ToolbarTool = {
         id: "colorAlchemy",
-        title: "发送至灵彩",
-        label: "灵彩",
-        icon: <Palette className="size-4" />,
+        title: waitingForImages ? "画布图片保存中，完成后可发送至灵彩" : "发送至灵彩",
+        label: waitingForImages ? "保存中" : "灵彩",
+        disabled: waitingForImages,
+        icon: waitingForImages ? <RefreshCw className="size-4 motion-safe:animate-spin" /> : <Palette className="size-4" />,
         onClick: () => {
+            if (waitingForImages) return;
             const projectId = location.pathname.match(/^\/canvas\/([^/]+)/)?.[1];
-            useColorAlchemyStore.getState().openSource({
+            const draftId = useColorAlchemyStore.getState().openSource({
                 key: node.metadata?.storageKey || `canvas:${projectId || "current"}:${node.id}`,
                 title: node.title || "画布图片",
                 url: node.metadata?.content || "",
@@ -177,6 +184,10 @@ export function CanvasNodeHoverToolbar({
                 mimeType: node.metadata?.mimeType,
                 origin: { route: location.pathname, projectId, nodeId: node.id },
             });
+            if (!draftId) {
+                message.warning("灵彩草稿已满。请在灵彩的「素材」中清理草稿后重新发送，画布原图已保留。");
+                return;
+            }
             void preloadRoute("/color-alchemy");
             navigate("/color-alchemy");
         },
@@ -374,12 +385,12 @@ export function CanvasNodeInfoModal({ node, open, onClose }: { node: CanvasNodeD
     );
 }
 
-function ToolbarAction({ title, label, icon, onClick, showLabel, active = false, danger = false }: ToolbarTool & { showLabel: boolean }) {
-    const hasText = showLabel && Boolean(label);
+function ToolbarAction({ title, label, icon, onClick, showLabel, active = false, danger = false, disabled }: ToolbarTool & { showLabel: boolean }) {
+    const hasText = (showLabel || disabled) && Boolean(label);
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     return (
         <Tooltip title={title} placement="top" mouseEnterDelay={0.2}>
-            <button type="button" className="group relative flex h-11 items-center whitespace-nowrap px-1" style={{ color: danger ? "#ef4444" : theme.node.text }} onClick={onClick} aria-label={title}>
+            <button type="button" disabled={disabled} className="group relative flex h-11 items-center whitespace-nowrap px-1 disabled:cursor-wait disabled:opacity-60" style={{ color: danger ? "#ef4444" : theme.node.text }} onClick={onClick} aria-label={title}>
                 <span className={`flex h-8 items-center ${hasText ? "gap-2 px-2.5" : "justify-center px-2"} rounded-md transition group-hover:bg-black/5 dark:group-hover:bg-white/10`} style={active ? { background: theme.toolbar.activeBg } : undefined}>
                     {icon}
                     {hasText ? <span>{label}</span> : null}
