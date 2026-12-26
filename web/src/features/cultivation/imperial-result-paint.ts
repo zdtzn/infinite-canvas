@@ -41,6 +41,12 @@ export function drawResult({ c, w, h }: Layer, ms: number, end: number, count: n
 
     if (subtle) {
         glow(c, x, y, r * 1.2, Math.max(0, 0.42 * (1 - p)));
+        const orbit = r * 1.06;
+        c.globalAlpha = smooth(p);
+        ring(c, x, y, orbit, orbit, 0, "#edc88054", 1);
+        ring(c, x, y, orbit, orbit, 0, "#ffe2a5b0", 1.3, -0.95, 0);
+        star(c, x + orbit, y, 4);
+        star(c, x - orbit, y, 2.8, 0.65);
         return;
     }
     const arrival = cubic(step(0, 520, ms));

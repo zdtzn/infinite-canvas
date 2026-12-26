@@ -1,7 +1,8 @@
 // Run after building web. Exercise the emitted selectors in Chrome, including pseudo-elements.
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const dir = new URL("../web/dist/assets/", import.meta.url);
 const files = (await readdir(dir)).filter(name => name.endsWith(".css"));
@@ -41,6 +42,58 @@ try {
     await page.emulateMedia({ reducedMotion: "reduce" });
     assert.deepEqual(await inspect("full", true), quiet);
     console.log("PASS: silent, daily, full, home-only avatar and reduced motion");
+
+    // Mount the actual component without logging in or creating an image job.
+    const web = new URL("../web/", import.meta.url);
+    const { build } = createRequire(new URL("package.json", web))("esbuild");
+    const bundle = await build({
+        bundle: true, write: false, jsx: "automatic", define: { "process.env.NODE_ENV": '"production"' },
+        alias: { "@": fileURLToPath(new URL("src/", web)) },
+        stdin: {
+            loader: "tsx", resolveDir: fileURLToPath(web),
+            contents: `
+                import { createRoot } from "react-dom/client";
+                import Effect from "./src/pages/image/imperial-result-effect";
+                const root = createRoot(document.getElementById("app"));
+                window.mount = (effects, kind = "request") => root.render(effects ?
+                    <Effect user="fixture" effects={effects} references={3}
+                        moment={{ kind, token: "job-" + effects, at: Date.now() }} /> : null);
+            `,
+        },
+    });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.setContent('<style>canvas{width:320px;height:320px}</style><div id="app"></div>');
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    page.setDefaultTimeout(6000);
+    const canvas = page.locator("canvas");
+    const orbit = state => page.waitForFunction(state => {
+        const animation = document.querySelector("canvas")?.getAnimations()[0];
+        return animation?.playState === state && animation.effect.getTiming().iterations === Infinity;
+    }, state);
+    for (const mode of ["full", "daily"]) {
+        await page.evaluate(mode => window.mount(mode), mode);
+        await page.locator("canvas[data-playing=request]").waitFor();
+        await orbit("running");
+        const initial = await canvas.evaluate(el => [getComputedStyle(el).transform, el.toDataURL()]);
+        await page.waitForFunction(first => getComputedStyle(document.querySelector("canvas")).transform !== first, initial[0]);
+        assert.equal(await canvas.evaluate(el => el.toDataURL()), initial[1]);
+        await canvas.evaluate(el => { el.style.marginTop = "200vh"; });
+        await orbit("paused");
+        await canvas.evaluate(el => { el.style.marginTop = ""; });
+        await orbit("running");
+        assert.equal(await canvas.getAttribute("data-playing"), null, "returning to view must not replay the intro");
+        await page.evaluate(() => window.mount(null));
+        await canvas.waitFor({ state: "detached" });
+        assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
+    }
+    await page.evaluate(() => window.mount("silent"));
+    await canvas.waitFor();
+    assert.equal(await canvas.evaluate(el => el.getAnimations().length), 0);
+    await page.evaluate(() => window.mount("full", "result"));
+    await page.locator("canvas[data-playing=result]").waitFor();
+    await page.waitForFunction(() => document.querySelector("canvas").width === 1);
+    assert.equal(await canvas.evaluate(el => el.getAnimations().length), 0);
+    console.log("PASS: waiting motion continues with a stable bitmap, pauses offscreen and stops on completion");
 } finally {
     await browser.close();
 }
