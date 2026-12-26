@@ -826,7 +826,13 @@ html:not(.dark) .canvas-cinematic-wash {
         border: 1px solid rgb(229 197 119 / 68%);
         border-radius: inherit;
         content: "";
-        animation: imperial-avatar-breathe 3.8s ease-in-out 1;
+    }
+
+    /* Keep the gold ring static while editing. The welcome pulse belongs to the home page. */
+    @media (prefers-reduced-motion: no-preference) {
+        [data-imperial-mode="true"][data-imperial-effects="full"] .imperial-avatar-menu-trigger.is-active::before {
+            animation: imperial-avatar-breathe 3.8s ease-in-out 1;
+        }
     }
 
     .imperial-mode-preferences {
@@ -1323,7 +1329,6 @@ html:not(.dark) .canvas-cinematic-wash {
         .cultivation-hero.is-imperial::after,
         .cultivation-hero.is-imperial .cultivation-hero-art,
         .cultivation-hero-avatar.is-imperial,
-        .imperial-avatar-menu-trigger.is-active::before,
         .imperial-breakthrough::after,
         .imperial-welcome-surface::after,
         .imperial-welcome-particle,
@@ -2324,7 +2329,11 @@ html:not(.dark) .canvas-cinematic-wash {
     }
 }
 
-[data-imperial-effects="silent"] :is(.imperial-avatar-menu-trigger.is-active::before, .app-logo-mark, .imperial-realm-scene, .imperial-realm-seal, .dep-hero-art, .dep-star-field, .dep-imperial-crest::after, .dep-law-orbit),
-[data-imperial-effects="daily"] :is(.imperial-realm-scene, .imperial-realm-seal, .dep-hero-art, .dep-star-field, .dep-imperial-crest::after, .dep-law-orbit) {
-    animation: none !important;
+/* Pseudo-elements must stay outside :is() to match in browsers. */
+:is([data-imperial-effects="silent"], [data-imperial-effects="daily"]) {
+    & :is(.app-logo-mark, .imperial-realm-scene, .imperial-realm-seal, .dep-hero-art, .dep-star-field, .dep-law-orbit, .dep-law-core-rings),
+    & .dep-imperial-crest::after,
+    & .realm-collection-grid .is-current img {
+        animation: none !important;
+    }
 }

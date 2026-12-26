@@ -113,6 +113,7 @@
 .realm-inspection { border-radius: 6px; background: radial-gradient(ellipse at 50% 40%, #c9a86a12, transparent 65%), #10111688; }
 .realm-collection-grid .is-current button { border-color: #e6c47a88; box-shadow: inset 0 0 24px #d5b77b12; }
 .realm-collection-grid .is-current img { animation: realm-sovereign-glow 6s ease-in-out infinite; }
+.palace-redesign .realm-collection-grid .is-current img { animation-iteration-count: 1; }
 @keyframes realm-sovereign-glow { 0%, 100% { filter: drop-shadow(0 0 5px #e2b96320); } 50% { filter: drop-shadow(0 0 13px #e2b96360); } }
 @media (max-width: 680px) {
     .palace-redesign .dep-hero-center { width: calc(100% - 32px); gap: 0; }
