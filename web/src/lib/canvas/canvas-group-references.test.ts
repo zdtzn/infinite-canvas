@@ -156,3 +156,17 @@ describe("plugin resource contract", () => {
         expect(context.prompt).toEndWith("【文本1】\n插件正文");
     });
 });
+
+test("image flow uses only contributing edges, including group members and composer selections", () => {
+    const config = node("c", CanvasNodeType.Config, { composerContent: "引用" });
+    const unused = node("unused", CanvasNodeType.Image, { content: "other" });
+    const all = [group, text, image, audio, video, config, unused];
+    const edges = [edge("group", "c"), edge("audio", "c"), edge("unused", "c"), edge("video", "c")];
+    const ids = (p: string) => buildNodeGenerationContext("c", all, edges, p, true).imageConnectionIds;
+    expect(ids("@[node:group] @[node:video]")).toEqual(["group-c"]);
+    expect(ids("@[node:unused] @[node:text] @[node:audio]")).toEqual(["unused-c", "group-c"]);
+    expect(ids("纯文字")).toEqual([]);
+    expect(buildNodeGenerationContext("c", all, edges, "@[node:group]").imageConnectionIds).toBeUndefined();
+    const incoming = [edge("image"), edge("text"), edge("audio"), edge("video")];
+    expect(buildNodeGenerationContext("target", resources, incoming, "参考", true).imageConnectionIds).toEqual(["image-target", "text-target"]);
+});

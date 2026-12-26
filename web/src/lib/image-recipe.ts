@@ -12,7 +12,7 @@ export type ImageRecipe = {
     review: Record<number, RecipeReference>;
 };
 
-export function cleanRecipeConfig({ model, imageModel, quality, imageQuality, imageOutputFormat, size, count, background }: AiConfig) {
+export function cleanRecipeConfig({ model, imageModel, quality, imageQuality, imageOutputFormat, size, count, background }: Pick<AiConfig, "model" | "imageModel" | "quality" | "imageQuality" | "imageOutputFormat" | "size" | "count" | "background">) {
     return { model: imageModel || model, imageModel, quality, imageQuality, imageOutputFormat, size, count, background };
 }
 

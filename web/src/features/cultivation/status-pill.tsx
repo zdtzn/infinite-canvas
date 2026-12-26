@@ -71,7 +71,7 @@ export function CultivationStatusPill() {
                 </Suspense>
             }
         >
-            <button type="button" className={statusClassName} style={{ "--cultivation-accent": accentColor } as CSSProperties} aria-label="查看斗帝身份与帝临设置">
+            <button type="button" data-imperial-destination="" className={statusClassName} style={{ "--cultivation-accent": accentColor } as CSSProperties} aria-label="查看斗帝身份与帝临设置">
                 {statusContent}
             </button>
         </Popover>

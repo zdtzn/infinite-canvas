@@ -4,6 +4,8 @@ import { fetchServerGenerationHistory } from "./server-api";
 type ImageHistoryItem = {
     id: string;
     dataUrl?: string;
+    assetSave?: "saving" | "failed";
+    storageKey?: string;
     persisted?: boolean;
     serverJobId?: string;
 };
@@ -97,12 +99,14 @@ export function mergePersistedImagesIntoHistoryRecord<T extends ImageHistoryReco
     const archivedById = new Map(archivedImages.filter((image) => image.persisted !== false && image.dataUrl).map((image) => [image.id, image]));
     let changed = false;
     const images = record.images.map((image) => {
-        if (image.persisted !== false) return image;
         const archived = archivedById.get(image.id);
-        if (!archived) return image;
+        if (!archived || image.storageKey) return image;
+        const promoted = "storageKey" in archived && archived.storageKey;
+        if (image.persisted !== false && !(image.assetSave && promoted)) return image;
         changed = true;
         const archivedServerJobId = "serverJobId" in archived ? archived.serverJobId : undefined;
-        return { ...image, ...archived, serverJobId: archivedServerJobId || serverJobId };
+        const { assetSave: _previous, ...original } = image;
+        return { ...original, ...archived, serverJobId: archivedServerJobId || serverJobId || image.serverJobId };
     });
     if (!changed) return record;
     return {

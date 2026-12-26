@@ -2,6 +2,7 @@ import { Switch } from "antd";
 import { ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
 
+import { ImperialIntensity } from "./imperial-intensity";
 import { useImperialMode } from "./imperial-mode";
 import { ImperialSeal } from "./imperial-seal";
 import { useCultivationProfile } from "./queries";
@@ -42,6 +43,7 @@ export default function ImperialIdentity({ onClose }: { onClose: () => void }) {
                 <label htmlFor="emperor-welcome-switch">入场礼遇</label>
                 <Switch id="emperor-welcome-switch" checked={imperialWelcomeEnabled} onChange={setImperialWelcomeEnabled} aria-label="入场礼遇" />
             </div>
+            <ImperialIntensity />
             <Link to="/cultivation" onClick={onClose}>
                 进入命宫
                 <ArrowUpRight size={16} aria-hidden="true" />

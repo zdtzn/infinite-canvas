@@ -10,11 +10,14 @@ import { DraftTools, ReferenceBindings } from "./draft-tools";
 import { useImageDraft } from "./use-image-draft";
 import { ModelPicker } from "@/components/model-picker";
 import { ImagePromptOptimizer } from "@/components/prompts/image-prompt-optimizer";
+import { useWorkStars } from "@/hooks/use-work-stars";
+import { createStar } from "@/services/work-stars";
+import { useWorkTransfer } from "@/hooks/use-work-transfer";
 import { usePromptAdoption, usePromptTransfer } from "@/hooks/use-prompt-adoption";
 import type { InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import { DeferredImage } from "@/components/ui/deferred-image";
 import { canvasThemes } from "@/lib/canvas-theme";
-import { friendlyErrorMessage, userFacingErrorMessage } from "@/lib/friendly-error";
+import { friendlyErrorMessage, isImageSubmissionUnconfirmed, userFacingErrorMessage } from "@/lib/friendly-error";
 import { normalizeMediaFile } from "@/lib/canvas/media-file";
 import { imageReferenceLabel, missingImageReferenceNumbers } from "@/lib/image-reference-prompt";
 import { imageGenerationQualityLabel, imageOutputFormatLabel, imageResolutionLabel, imageSizeLabel } from "@/lib/image-setting-labels";
@@ -50,7 +53,7 @@ import { resolveImageModelSettings } from "@/stores/image-model-settings";
 import { resolveImageSlotConcurrency } from "@/stores/model-capabilities";
 import { limitImageReferenceAdditions } from "@/lib/image-references";
 import { cultivationProfileQueryKey, useCultivationProfile } from "@/features/cultivation/queries";
-import { useImperialGenerationCue, useImperialMode } from "@/features/cultivation/imperial-mode";
+import { useImperialMode } from "@/features/cultivation/imperial-mode";
 import { GenerationFailureToast, generationFailureFeedback, generationFailureText } from "@/features/cultivation/generation-messages";
 import { cultivationGenerationBlockReason, cultivationRefundNotice, imageQuotaText, requiredCultivationCapabilities } from "@/features/cultivation/utils";
 import { PUBLIC_MODE } from "@/constant/runtime-config";
@@ -59,11 +62,15 @@ import { mergePersistedImagesIntoHistoryRecord, mergeServerJobsIntoImageHistory,
 import { archiveDeferredServerJob, fetchServerJobs, type ServerJob } from "@/services/server-api";
 import { useUserStore } from "@/stores/use-user-store";
 import { lazyRoute } from "@/lib/lazy-route";
+import { workRecipe } from "@/lib/work-recipe";
 import { creativeImageTransferState, type CreativeImageTransfer } from "@/lib/creative-image-transfer";
 import { preloadRoute } from "@/lib/route-loaders";
 import type { ResultContinueAction } from "./result-image-card";
 import { ReferenceUploads } from "./reference-uploads";
 import { summarizeImageTasks } from "./task-summary";
+import { useGenerationSettlement } from "@/features/cultivation/use-generation-settlement";
+import { saveResultAsset } from "./result-asset";
+import { resultMoment, allCompleted } from "./image-moments";
 import { imageHistorySummary } from "./history-summary";
 import { PendingImageCard } from "./pending-image-card";
 import { localEditRatio, type LocalImageEdit } from "./local-image-edit";
@@ -72,6 +79,7 @@ const loadPromptSelectDialog = () => import("@/components/prompts/prompt-select-
 const loadAssetPickerModal = () => import("@/components/canvas/asset-picker-modal").then((module) => ({ default: module.AssetPickerModal }));
 const PromptSelectDialog = lazyRoute(loadPromptSelectDialog);
 const AssetPickerModal = lazyRoute(loadAssetPickerModal);
+const ImperialResultEffect = lazyRoute(() => import("./imperial-result-effect"));
 const ResultImageCard = lazyRoute(() => import("./result-image-card").then((module) => ({ default: module.ResultImageCard })));
 const FailedImageCard = lazyRoute(() => import("./failed-image-card").then((module) => ({ default: module.FailedImageCard })));
 const LocalImageEditDialog = lazyRoute(() => import("./local-image-edit-dialog").then((module) => ({ default: module.LocalImageEditDialog })));
@@ -88,6 +96,7 @@ type GenerationLog = {
     updatedAt?: number;
     ownerUserId?: string;
     serverJobIds?: string[];
+    unconfirmed?: boolean;
     title: string;
     prompt: string;
     time: string;
@@ -131,8 +140,9 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
     const location = useLocation();
     const queryClient = useQueryClient();
     const { data: cultivationProfile } = useCultivationProfile();
-    const { generationSuccessMessage, isDouEmperor } = useImperialMode();
-    const imperialGenerationCue = useImperialGenerationCue();
+    const { effects, isDouEmperor } = useImperialMode();
+    const notifySuccess = useGenerationSettlement();
+    const stars = useWorkStars(historyUserId, isDouEmperor);
     const resultTransferLifetimeRef = useRef({ mounted: false, version: 0 });
     useEffect(() => {
         const lifetime = resultTransferLifetimeRef.current;
@@ -170,6 +180,11 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
     const adoptText = useCallback((value: string) => { remember(); setPrompt(value); }, [remember, setPrompt]);
     const adoptPrompt = usePromptAdoption(prompt, adoptText, historyUserId);
     usePromptTransfer(adoptPrompt, draft.ready);
+    const transferDialog = useWorkTransfer(historyUserId, draft.ready && !!draft.key, adoptPrompt, (next, config) => {
+        referenceQueue.reset();
+        draft.replace(next, config);
+        showPane("editor");
+    });
     const insertMention = (token: string) => {
         const field = promptInput.current?.resizableTextArea?.textArea;
         const start = field?.selectionStart ?? prompt.length;
@@ -272,9 +287,21 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
         ? previewLog.images.length
             ? previewLog.images.map((image) => ({ id: image.id, status: "success", image }))
             : previewLog.status === "失败"
-              ? [{ id: previewLog.id, status: "failed", error: "该次创作未留下可预览的画卷" }]
+              ? [{ id: previewLog.id, status: "failed", error: previewLog.unconfirmed ? "提交结果未确认" : "该次创作未留下可预览的画卷" }]
               : []
         : generationJob?.results || [];
+    const resultEffect = (result: GenerationResult) => {
+        if (previewLog || effects === "silent") return null;
+        const moment = resultMoment(result);
+        if (!moment) return null;
+        const ratio = result.image ? (result.image.width > 0 && result.image.height > 0 ? result.image.width / result.image.height : 1) : undefined;
+        return (
+            <Suspense fallback={null}>
+                <ImperialResultEffect user={historyUserId} effects={effects} moment={moment} references={generationJob?.references.length || 0} ratio={ratio} />
+            </Suspense>
+        );
+    };
+    const hasUnconfirmed = previewLog ? previewLog.unconfirmed : results.some((item) => isImageSubmissionUnconfirmed(item.error));
     const previewSummary = previewLog ? imageHistorySummary(previewLog) : null;
     const resultSaved = (image: GeneratedImage) => !failedAssetImageIds.includes(image.id) && assets.some((asset) => asset.kind === "image" && (asset.id === `image-result-${image.id}` || asset.metadata?.resultImageId === image.id || Boolean(image.storageKey && asset.data.storageKey === image.storageKey)));
     const previewReferenceIndex = previewReference ? references.findIndex((item) => item.id === previewReference.id) : -1;
@@ -284,7 +311,7 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
             const image = result.image;
             return result.status === "success" && image?.persisted !== false && image?.serverJobId ? [image] : [];
         });
-    const archivedResultSignature = archivedGenerationImages.map((image) => `${image.id}:${image.dataUrl}`).join("|");
+    const archivedResultSignature = archivedGenerationImages.map((image) => `${image.id}:${image.storageKey || image.dataUrl}`).join("|");
 
     const replaceDraft = (prompt: string, references: ReferenceImage[]) => {
         referenceQueue.reset();
@@ -480,6 +507,16 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
         checkDuplicate();
     };
 
+    const persistResultAsset = async (image: GeneratedImage, outputFormat?: string) => {
+        if (image.persisted === false || image.storageKey) return image;
+        const currentOwner = () => !PUBLIC_MODE || useUserStore.getState().user?.id === historyUserId;
+        if (!currentOwner()) return image;
+        replaceImageGenerationResult({ ...image, assetSave: "saving" });
+        const next = await saveResultAsset(image, () => uploadImage(image.dataUrl, { outputFormat, expectedUserId: PUBLIC_MODE ? historyUserId : undefined }));
+        if (currentOwner()) replaceImageGenerationResult(next);
+        return next;
+    };
+
     const queueImageGeneration = (snapshot: ImageGenerationSnapshot, count: number, agentTaskId?: string) => {
         const request = resolveModelRequestConfig(snapshot.config, snapshot.config.imageModel || snapshot.config.model);
         const concurrencyLimit = resolveImageSlotConcurrency(request.baseUrl, request.model, cultivationProfile?.maxConcurrency || 10);
@@ -493,6 +530,7 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
             async ({ successImages, serverJobIds, successCount, failCount, canceledCount = 0, error, durationMs }) => {
                 void queryClient.invalidateQueries({ queryKey: cultivationProfileQueryKey });
                 void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+                const unconfirmed = isImageSubmissionUnconfirmed(error);
                 const failureFeedback = successCount || !failCount ? undefined : generationFailureFeedback(error, { isDouEmperor });
                 if (agentTaskId)
                     updateAgentTask(agentTaskId, {
@@ -502,24 +540,8 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
                         error: failureFeedback ? generationFailureText(failureFeedback) : canceledCount && !successCount ? "任务已取消" : undefined,
                     });
                 if (!successCount && !failCount) return;
-                const logImages = await Promise.all(
-                    successImages.map(async (image) => {
-                        if (image.persisted === false) return image;
-                        const stored = await uploadImage(image.dataUrl, { outputFormat: snapshot.config.imageOutputFormat });
-                        return {
-                            ...image,
-                            dataUrl: stored.url,
-                            storageKey: stored.storageKey,
-                            thumbnailKey: stored.thumbnailKey,
-                            thumbnailUrl: stored.thumbnailUrl,
-                            width: stored.width,
-                            height: stored.height,
-                            bytes: stored.bytes,
-                            mimeType: stored.mimeType,
-                        };
-                    }),
-                );
-                logImages.forEach(replaceImageGenerationResult);
+                const logImages = await Promise.all(successImages.map((image) => persistResultAsset(image, snapshot.config.imageOutputFormat)));
+                if (PUBLIC_MODE && useUserStore.getState().user?.id !== historyUserId) return;
                 saveLog(
                     buildLog({
                         prompt: snapshot.text,
@@ -533,14 +555,18 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
                         status: successCount ? "成功" : "失败",
                         images: logImages,
                         serverJobIds,
+                        unconfirmed,
                     }),
                 );
-                if (successCount) {
-                    const settlement = failCount ? `成功 ${successCount} 张，失败 ${failCount} 张${cultivationRefundNotice(cultivationProfile?.unlimited, "failed")}` : `成功生成 ${successCount} 张图片`;
-                    message.success(generationSuccessMessage(`${settlement}${canceledCount ? `，已取消 ${canceledCount} 张` : ""}`));
+                if (allCompleted(count, successCount, failCount, canceledCount)) {
+                    notifySuccess(successCount, `成功生成 ${successCount} 张图片`);
+                } else if (successCount) {
+                    const failure = unconfirmed ? "，部分结果未确认，请先核对原任务" :
+                        failCount ? `，失败 ${failCount} 张${cultivationRefundNotice(cultivationProfile?.unlimited, "failed")}` : "";
+                    message.warning(`已生成 ${successCount} 张${failure}${canceledCount ? `，已取消 ${canceledCount} 张` : ""}`);
                 } else if (failureFeedback) {
                     message.error({
-                        content: <GenerationFailureToast feedback={failureFeedback} supplementary={cultivationRefundNotice(cultivationProfile?.unlimited, canceledCount ? "failed" : "all").replace(/^，/, "")} />,
+                        content: <GenerationFailureToast feedback={failureFeedback} supplementary={unconfirmed ? undefined : cultivationRefundNotice(cultivationProfile?.unlimited, canceledCount ? "failed" : "all").replace(/^，/, "")} />,
                         duration: 2,
                     });
                 }
@@ -711,7 +737,6 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
         ]);
         signal.throwIfAborted();
         if (!operation.isCurrent()) return;
-        imperialGenerationCue.trigger();
         if (!queueImageGeneration({ text: edit.text, config, references: guide ? [original, guide] : [original], mask }, 1))
             throw new Error("局部编辑未能加入队列，请重试");
         setLocalEditSource(null);
@@ -750,17 +775,44 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
         message.success("已清空旧内容并将当前图片设为唯一参考图");
     };
 
+    const resultRecipe = (index: number) => {
+        const source = previewLog || generationJob?.snapshot;
+        const text = previewLog ? generationUserPrompt(previewLog.prompt) : generationJob?.snapshot?.text || generationJob?.prompt || "";
+        return workRecipe(text, source?.config, source?.references || generationJob?.references || [], `第 ${index + 1} 张`, !!(source?.mask || previewLog?.hasMask));
+    };
+
+    const toggleStar = async (image: GeneratedImage, index: number) => {
+        const operation = beginResultTransfer();
+        if (!operation.isCurrent() || !isDouEmperor) return;
+        try {
+            if (stars.isError) {
+                await stars.refetch();
+                message.info("请检查本机存储后重新点亮");
+                return;
+            }
+            const remove = stars.items.some(item => item.id === image.id);
+            const change = remove
+                ? { remove: image.id }
+                : { add: createStar(await ensureStoredResult(image, operation), resultRecipe(index), previewLog?.id) };
+            if (!operation.isCurrent() || !await stars.change(change)) return;
+            message.success(remove ? "命星已熄灭，原作保留" : "已点亮命星，可在本机命宫中回看");
+        } catch (error) {
+            if (operation.isCurrent()) message.warning(userFacingErrorMessage(error, "命星保存失败，请检查本机存储后重试"));
+        }
+    };
+
     const buildResultTransfer = async (image: GeneratedImage, index: number, operation: ReturnType<typeof beginResultTransfer>): Promise<CreativeImageTransfer | null> => {
         try {
             const stored = await ensureStoredResult(image, operation);
             if (!operation.isCurrent()) return null;
-            const sourcePrompt = previewLog ? generationUserPrompt(previewLog.prompt) : generationJob?.snapshot?.text || prompt;
+            const recipe = resultRecipe(index);
             return {
                 id: `${stored.id}:${Date.now()}`,
                 source: "image-workbench",
                 ownerUserId: operation.ownerUserId,
                 title: `丹青台生成结果 ${index + 1}`,
-                prompt: sourcePrompt,
+                prompt: recipe.prompt,
+                recipe,
                 dataUrl: stored.dataUrl,
                 storageKey: stored.storageKey,
                 thumbnailKey: stored.thumbnailKey,
@@ -776,12 +828,12 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
         }
     };
 
-    const sendResultToCanvas = async (image: GeneratedImage, index: number) => {
+    const sendResultToCanvas = async (image: GeneratedImage, index: number, createNew = false) => {
         const operation = beginResultTransfer();
         const transfer = await buildResultTransfer(image, index, operation);
         if (!transfer || !operation.isCurrent()) return;
         void preloadRoute("/canvas");
-        navigate("/canvas?mode=transfer", { state: creativeImageTransferState(transfer) });
+        navigate(createNew ? "/canvas?mode=new" : "/canvas?mode=transfer", { state: creativeImageTransferState(transfer) });
     };
 
     const sendResultToColorAlchemy = async (image: GeneratedImage, index: number) => {
@@ -793,6 +845,10 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
     };
 
     const repeatOriginalGeneration = () => {
+        if (hasUnconfirmed) {
+            message.warning("部分结果未确认，请先核对原任务，避免重复扣费");
+            return;
+        }
         if (previewLog) {
             if (previewLog.hasMask || previewLog.mask) {
                 requeueLocalEdit({ text: generationUserPrompt(previewLog.prompt), references: previewLog.references, mask: previewLog.mask }, previewLog.config);
@@ -840,7 +896,7 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
             });
             else if (action === "restart") await restartFromResult(image, index);
             else if (action === "append-reference") await addResultToReferences(image, index);
-            else if (action === "canvas") await sendResultToCanvas(image, index);
+            else if (action === "canvas" || action === "canvas-new") await sendResultToCanvas(image, index, action === "canvas-new");
             else if (action === "color-alchemy") await sendResultToColorAlchemy(image, index);
             else repeatOriginalGeneration();
         } catch (error) {
@@ -943,6 +999,11 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
         try {
             const logStore = await getLogStore();
             await deleteGenerationHistoryRecords({ kind: "image", userId: historyUserId, store: logStore }, deletingIds, serverJobIds);
+            await stars.change({ deleted: {
+                logs: deletingIds, jobs: serverJobIds, images: selected.flatMap(log => log.images.map(image => image.id)),
+            } }).catch(() => {
+                if (isDouEmperor) message.warning("记录已移除，请在本机命宫核对相关命星");
+            });
             setHistoryRevision((value) => value + 1);
             if (previewLog && deletingIds.includes(previewLog.id)) setPreviewLog(null);
             setSelectedLogIds([]);
@@ -1136,7 +1197,9 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
     const retryResultArchive = async (image: GeneratedImage) => {
         const operation = beginResultTransfer();
         if (!operation.isCurrent()) return;
-        const next = await retryImageGenerationArchive(image, operation.ownerUserId);
+        const next = image.assetSave
+            ? await persistResultAsset(image, previewLog?.config.imageOutputFormat || generationJob?.snapshot?.config.imageOutputFormat)
+            : await retryImageGenerationArchive(image, operation.ownerUserId);
         if (!next || !operation.isCurrent()) return;
         setPreviewLog((log) => log ? { ...log, images: log.images.map((current) => current.id === next.id && (current.persisted === false || next.persisted !== false) ? next : current) } : log);
         if (next.persisted === false) return;
@@ -1149,6 +1212,7 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
     };
 
     const retryResult = async (index: number) => {
+        if (previewLog?.unconfirmed) return;
         if (previewLog) {
             const selectedModel = previewLog.config.imageModel || previewLog.model;
             const retryCount = Number(resolveImageModelSettings({ ...effectiveConfig, ...previewLog.config, model: selectedModel, imageModel: selectedModel, count: String(imageHistorySummary(previewLog).retryCount) }, selectedModel, 10).config.count);
@@ -1186,21 +1250,8 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
         try {
             const image = await retryImageGeneration(index, snapshot);
             if (!image) return;
-            const logImage =
-                image.persisted === false
-                    ? image
-                    : await uploadImage(image.dataUrl, { outputFormat: snapshot.config.imageOutputFormat }).then((stored) => ({
-                          ...image,
-                          dataUrl: stored.url,
-                          storageKey: stored.storageKey,
-                          thumbnailKey: stored.thumbnailKey,
-                          thumbnailUrl: stored.thumbnailUrl,
-                          width: stored.width,
-                          height: stored.height,
-                          bytes: stored.bytes,
-                          mimeType: stored.mimeType,
-                      }));
-            replaceImageGenerationResult(logImage);
+            const logImage = await persistResultAsset(image, snapshot.config.imageOutputFormat);
+            if (PUBLIC_MODE && useUserStore.getState().user?.id !== historyUserId) return;
             saveLog(
                 buildLog({
                     prompt: snapshot.text,
@@ -1251,7 +1302,6 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
                 aria-live="polite"
                 disabled={!canGenerate}
                 onClick={() => {
-                    imperialGenerationCue.trigger();
                     generate();
                 }}
             >
@@ -1500,7 +1550,7 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
                             <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                                 <div className="flex min-w-0 items-center gap-2">
                                     <h2 className="text-xl font-semibold">{resultView === "results" ? "生成结果" : "太古遗迹"}</h2>
-                                    {resultView === "results" && previewLog ? <Tag className="m-0" color={previewSummary?.outcome === "partial" ? "warning" : undefined}>{previewSummary?.label}</Tag> : null}
+                                    {resultView === "results" && previewLog ? <Tag className="m-0" color={hasUnconfirmed || previewSummary?.outcome === "partial" ? "warning" : undefined}>{previewSummary?.label}</Tag> : null}
                                     {resultView === "history" ? <Tag className="m-0">{historyTotal}</Tag> : null}
                                     {running && generationJob && !previewLog && resultView === "results" ? <GenerationElapsed startedAt={generationJob.startedAt} /> : null}
                                 </div>
@@ -1688,7 +1738,14 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
                                     {results.map((result, index) =>
                                         result.status === "success" && result.image ? (
                                             <Suspense key={result.id} fallback={<ResultImageCardLoading />}>
-                                                <ResultImageCard image={result.image} index={index} savingAsset={savingAssetIds.includes(result.image.id)} savedAsset={!savingAssetIds.includes(result.image.id) && resultSaved(result.image)} onContinue={continueFromResult} onDownload={downloadImage} onSaveAsset={saveResultToAssets} onRetryArchive={retryResultArchive} />
+                                                <ResultImageCard
+                                                    image={result.image} effect={resultEffect(result)} index={index} repeatBlocked={hasUnconfirmed}
+                                                    lit={stars.items.some(item => item.id === result.image?.id)}
+                                                    onStar={isDouEmperor ? () => toggleStar(result.image!, index) : undefined}
+                                                    savingAsset={savingAssetIds.includes(result.image.id)}
+                                                    savedAsset={!savingAssetIds.includes(result.image.id) && resultSaved(result.image)}
+                                                    onContinue={continueFromResult} onDownload={downloadImage} onSaveAsset={saveResultToAssets} onRetryArchive={retryResultArchive}
+                                                />
                                             </Suspense>
                                         ) : result.status === "failed" ? (
                                             <Suspense key={result.id} fallback={<ResultImageCardLoading />}>
@@ -1702,7 +1759,7 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
                                                 </Button>
                                             </div>
                                         ) : (
-                                            <PendingImageCard key={result.id} result={result} onCancel={() => void cancelGeneration(index)} />
+                                            <PendingImageCard key={result.id} effect={resultEffect(result)} references={generationJob?.references.length} result={result} onCancel={() => void cancelGeneration(index)} />
                                         ),
                                     )}
                                 </div>
@@ -1752,6 +1809,7 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
                     event.target.value = "";
                 }}
             />
+            {transferDialog}
             {promptDialogOpen ? (
                 <Suspense fallback={<DeferredDialogLoading title="提示词库" />}>
                     <PromptSelectDialog open onOpenChange={setPromptDialogOpen} onSelect={adoptPrompt} media="image" />
@@ -1777,7 +1835,7 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
             >
                 <div className="space-y-2">
                     <p>确定从太古遗迹移除选中的 {selectedLogIds.length} 条记录吗？</p>
-                    <p className="text-sm text-stone-500 dark:text-stone-400">已入藏卷阁的图片不会受到影响。</p>
+                    <p className="text-sm text-stone-500 dark:text-stone-400">已入藏卷阁的图片不会受到影响。{isDouEmperor && "相关命星会从本机命宫移除。"}</p>
                 </div>
             </Modal>
             <Modal
@@ -2099,7 +2157,7 @@ function LogCard({
                             <span className="text-xs">未留下画卷</span>
                         </div>
                     )}
-                    <Tag style={{ position: "absolute", right: 8, top: 8, margin: 0 }} color={summary.outcome === "partial" ? "warning" : summary.outcome === "success" ? "success" : "error"}>
+                    <Tag style={{ position: "absolute", right: 8, top: 8, margin: 0 }} color={summary.outcome === "unconfirmed" || summary.outcome === "partial" ? "warning" : summary.outcome === "success" ? "success" : "error"}>
                         {summary.label}
                     </Tag>
                 </div>
@@ -2159,6 +2217,7 @@ async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog>
         createdAt: log.createdAt || Date.now(),
         updatedAt: log.updatedAt || log.createdAt || Date.now(),
         ownerUserId: log.ownerUserId,
+        unconfirmed: log.unconfirmed === true,
         serverJobIds: Array.from(new Set((log.serverJobIds || []).filter(Boolean))),
         title: log.title || log.model || "未命名",
         prompt: log.prompt || log.title || "",
@@ -2191,6 +2250,10 @@ async function prepareImageLogForServer(log: GenerationLog, expectedUserId: stri
     const images = await Promise.all(
         log.images.map(async (image) => {
             if (image.persisted === false || image.storageKey || !image.dataUrl) return image;
+            if (image.assetSave) {
+                if (image.dataUrl.startsWith("/api/job-files/")) return image;
+                throw new Error("请先重试保存原图");
+            }
             const stored = await uploadImage(image.dataUrl, { outputFormat: log.config.imageOutputFormat, expectedUserId });
             return {
                 ...image,
@@ -2249,6 +2312,7 @@ function buildLogFromServerJob(job: ServerJob): GenerationLog {
         createdAt: job.createdAt,
         updatedAt: job.finishedAt || job.createdAt,
         serverJobIds: [job.id],
+        unconfirmed: isImageSubmissionUnconfirmed(job.error),
         title: prompt.slice(0, 12) || "未命名",
         prompt,
         time: new Date(job.createdAt).toLocaleString("zh-CN", { hour12: false }),
@@ -2347,6 +2411,7 @@ function buildLog({
     failCount,
     status,
     images,
+    unconfirmed,
     serverJobIds = [],
 }: {
     prompt: string;
@@ -2359,6 +2424,7 @@ function buildLog({
     failCount: number;
     status: GenerationLog["status"];
     images: GeneratedImage[];
+    unconfirmed?: boolean;
     serverJobIds?: string[];
 }): GenerationLog {
     const logConfig = {
@@ -2375,6 +2441,7 @@ function buildLog({
         id: nanoid(),
         createdAt: Date.now(),
         updatedAt: Date.now(),
+        unconfirmed,
         serverJobIds: Array.from(new Set([...serverJobIds, ...images.map((image) => image.serverJobId).filter((id): id is string => Boolean(id))])),
         title: prompt.slice(0, 12) || "未命名",
         prompt,

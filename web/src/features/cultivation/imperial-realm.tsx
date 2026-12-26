@@ -10,7 +10,7 @@ import { preloadRoute } from "@/lib/route-loaders";
 import { ImperialSeal } from "./imperial-seal";
 import "./imperial-realm.css";
 
-export default function ImperialRealm({ preview = false }: { preview?: boolean }) {
+export default function ImperialRealm({ preview = false, still = false }: { preview?: boolean; still?: boolean }) {
     const navigate = useNavigate();
     return (
         <section className={`imperial-realm${preview ? " imperial-realm--preview" : ""}`} aria-label={preview ? "帝境外观预览" : "帝境首页"}>
@@ -20,6 +20,7 @@ export default function ImperialRealm({ preview = false }: { preview?: boolean }
             </picture>
             <div className="imperial-realm-veil" aria-hidden="true" />
             <LightRays
+                still={still}
                 raysOrigin="top-center"
                 raysColor="#ffd166"
                 raysSpeed={0.72}
@@ -44,7 +45,7 @@ export default function ImperialRealm({ preview = false }: { preview?: boolean }
                     <span>斗帝 · 诸天至尊</span>
                     <i aria-hidden="true" />
                 </div>
-                <LivingWordmark className="imperial-realm-wordmark" sizes="(max-width: 640px) calc(100vw - 32px), (max-height: 740px) 450px, 720px" />
+                <LivingWordmark still={still} className="imperial-realm-wordmark" sizes="(max-width: 640px) calc(100vw - 32px), (max-height: 740px) 450px, 720px" />
                 <p className="font-display">执笔天地，万象由心。</p>
                 {preview ? (
                     <span className="imperial-realm-preview-label">帝临模式 · 外观预览</span>

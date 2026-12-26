@@ -4,7 +4,7 @@ import { preload } from "react-dom";
 
 import { LOGIN_TRANSITION_MS, LoginRealmBackground, LoginTransition, selectLoginTransitionMessage } from "@/components/auth/login-realm";
 import { preloadAccountSessionRuntime } from "@/components/layout/account-session-controller";
-import { DOU_EMPEROR_REALM_ID } from "@/features/cultivation/imperial-mode";
+import { DOU_EMPEROR_REALM_ID, imperialPreferenceKey, readImperialBoolean } from "@/features/cultivation/imperial-mode";
 import { fetchAuthStatus, loginAccess, setupAccess, registerAccess, type AuthUser } from "@/services/server-api";
 import { useUserStore, type LocalUser } from "@/stores/use-user-store";
 import { PUBLIC_MODE } from "@/constant/runtime-config";
@@ -20,7 +20,7 @@ type AccessForm = { displayName: string; accessCode: string; personalCode: strin
 
 function preloadHomeBackground(authUser: AuthUser) {
     if (window.location.pathname === "/") {
-        if (authUser.realmId === DOU_EMPEROR_REALM_ID) {
+        if (authUser.realmId === DOU_EMPEROR_REALM_ID && readImperialBoolean(imperialPreferenceKey(authUser.userId, "mode"), true)) {
             preload("/imperial/realm-scene-v2.webp", { as: "image", type: "image/webp", fetchPriority: "high", media: "(min-width: 641px)" });
             preload("/imperial/realm-scene-mobile-v2.webp", { as: "image", type: "image/webp", fetchPriority: "high", media: "(max-width: 640px)" });
         } else {

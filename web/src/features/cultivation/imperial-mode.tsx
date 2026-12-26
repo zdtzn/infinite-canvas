@@ -1,12 +1,32 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { useUserStore } from "@/stores/use-user-store";
 
 import { useCultivationProfile } from "./queries";
 import { ImperialSeal } from "./imperial-seal";
 
-export const DOU_EMPEROR_REALM_ID = "realm-dou-emperor";
-export const imperialModeChangeEvent = "infinite-canvas:imperial-mode-change";
+import { DOU_EMPEROR_REALM_ID, resolveEffects, type ImperialEffects } from "./imperial-events";
+export { DOU_EMPEROR_REALM_ID };
+
+const motionQuery = "(prefers-reduced-motion: reduce)";
+function prefersReducedMotion() {
+    return typeof window !== "undefined" && Boolean(window.matchMedia?.(motionQuery).matches);
+}
+function subscribeReducedMotion(notify: () => void) {
+    const query = window.matchMedia?.(motionQuery);
+    query?.addEventListener("change", notify);
+    return () => query?.removeEventListener("change", notify);
+}
+
+function readIntensity(userId: string): ImperialEffects {
+    try {
+        const value = window.localStorage.getItem(imperialPreferenceKey(userId, "intensity"));
+        if (value === "daily" || value === "silent") return value;
+    } catch {
+        /* Optional preference. */
+    }
+    return "full";
+}
 
 export const imperialHeroQuotes = [
     "诸天万界，皆可入画。",
@@ -49,7 +69,10 @@ type ImperialModeContextValue = {
     isImperialMode: boolean;
     imperialWelcomeEnabled: boolean;
     imperialHeroQuote: string;
-    imperialActivation: number;
+    intensity: ImperialEffects;
+    effects: ImperialEffects;
+    reducedMotion: boolean;
+    setImperialIntensity: (value: ImperialEffects) => void;
     setImperialModeEnabled: (enabled: boolean) => void;
     setImperialWelcomeEnabled: (enabled: boolean) => void;
     generationSuccessMessage: (message: string) => ReactNode;
@@ -75,7 +98,7 @@ export function imperialQuoteFor(seed: string, quotes: readonly string[] = imper
     return quotes[hash % quotes.length];
 }
 
-export function imperialPreferenceKey(userId: string, name: "mode" | "welcome" | "welcome-seen") {
+export function imperialPreferenceKey(userId: string, name: "mode" | "welcome" | "welcome-seen" | "intensity") {
     return `infinite-canvas:imperial:${name}:${userId}`;
 }
 
@@ -103,46 +126,53 @@ export function ImperialModeProvider({ children }: { children: ReactNode }) {
     const userId = user?.id || "";
     const { data: profile } = useCultivationProfile();
     const [imperialModeEnabled, setImperialModeEnabledState] = useState(() => readImperialBoolean(imperialPreferenceKey(userId, "mode"), true));
-    const [imperialWelcomeEnabled, setImperialWelcomeEnabledState] = useState(() => readImperialBoolean(imperialPreferenceKey(userId, "welcome"), true));
+    const [imperialWelcomeEnabled, setImperialWelcomeEnabledState] = useState(() =>
+        readImperialBoolean(imperialPreferenceKey(userId, "welcome"), true),
+    );
     const [preferenceUserId, setPreferenceUserId] = useState(userId);
-    const [activation, setActivation] = useState({ userId, sequence: 0 });
-    const imperialActivation = activation.userId === userId ? activation.sequence : 0;
+    const [intensity, setIntensity] = useState(() => readIntensity(userId));
+    const reducedMotion = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false);
     const isDouEmperor = isDouEmperorRealm(profile?.realmId ?? user?.realmId);
     const isImperialMode = isDouEmperor && preferenceUserId === userId && imperialModeEnabled;
     const day = localDayKey();
     const imperialHeroQuote = useMemo(() => imperialQuoteFor(`${userId}:${day}`), [day, userId]);
 
+    const effects = resolveEffects(isImperialMode, reducedMotion, intensity);
     useEffect(() => {
-        setImperialModeEnabledState(readImperialBoolean(imperialPreferenceKey(userId, "mode"), true));
-        setImperialWelcomeEnabledState(readImperialBoolean(imperialPreferenceKey(userId, "welcome"), true));
-        setPreferenceUserId(userId);
-        setActivation({ userId, sequence: 0 });
+        const load = () => {
+            setImperialModeEnabledState(readImperialBoolean(imperialPreferenceKey(userId, "mode"), true));
+            setImperialWelcomeEnabledState(readImperialBoolean(imperialPreferenceKey(userId, "welcome"), true));
+            setIntensity(readIntensity(userId));
+            setPreferenceUserId(userId);
+        };
+        load();
+        const sync = (event: StorageEvent) => {
+            if (!event.key || ["mode", "welcome", "intensity"].some((key) => event.key === `infinite-canvas:imperial:${key}:${userId}`)) load();
+        };
+        window.addEventListener("storage", sync);
+        return () => window.removeEventListener("storage", sync);
     }, [userId]);
 
-    useEffect(() => {
-        if (typeof document === "undefined") return;
-        if (isImperialMode) document.documentElement.dataset.imperialMode = "true";
-        else delete document.documentElement.dataset.imperialMode;
-        window.dispatchEvent(new Event(imperialModeChangeEvent));
-    }, [isImperialMode]);
-
-    useEffect(
-        () => () => {
-            if (typeof document === "undefined") return;
-            delete document.documentElement.dataset.imperialMode;
-            window.dispatchEvent(new Event(imperialModeChangeEvent));
+    const setImperialIntensity = useCallback(
+        (value: ImperialEffects) => {
+            if (!isDouEmperor || !userId) return;
+            setIntensity(value);
+            try {
+                window.localStorage.setItem(imperialPreferenceKey(userId, "intensity"), value);
+            } catch {
+                /* Session preference only. */
+            }
         },
-        [],
+        [isDouEmperor, userId],
     );
 
     const setImperialModeEnabled = useCallback(
         (enabled: boolean) => {
             if (!isDouEmperor) return;
-            if (enabled && !isImperialMode) setActivation((previous) => ({ userId, sequence: previous.userId === userId ? previous.sequence + 1 : 1 }));
             setImperialModeEnabledState(enabled);
             if (userId) writeImperialBoolean(imperialPreferenceKey(userId, "mode"), enabled);
         },
-        [isDouEmperor, isImperialMode, userId],
+        [isDouEmperor, userId],
     );
 
     const setImperialWelcomeEnabled = useCallback(
@@ -173,12 +203,27 @@ export function ImperialModeProvider({ children }: { children: ReactNode }) {
             isImperialMode,
             imperialWelcomeEnabled,
             imperialHeroQuote,
-            imperialActivation,
+            effects,
+            intensity,
+            reducedMotion,
+            setImperialIntensity,
             setImperialModeEnabled,
             setImperialWelcomeEnabled,
             generationSuccessMessage,
         }),
-        [generationSuccessMessage, imperialHeroQuote, imperialActivation, imperialWelcomeEnabled, isDouEmperor, isImperialMode, setImperialModeEnabled, setImperialWelcomeEnabled],
+        [
+            generationSuccessMessage,
+            imperialHeroQuote,
+            effects,
+            intensity,
+            reducedMotion,
+            setImperialIntensity,
+            imperialWelcomeEnabled,
+            isDouEmperor,
+            isImperialMode,
+            setImperialModeEnabled,
+            setImperialWelcomeEnabled,
+        ],
     );
 
     return <ImperialModeContext.Provider value={value}>{children}</ImperialModeContext.Provider>;
@@ -188,31 +233,6 @@ export function useImperialMode() {
     const value = useContext(ImperialModeContext);
     if (!value) throw new Error("useImperialMode must be used within ImperialModeProvider");
     return value;
-}
-
-export function useImperialGenerationCue() {
-    const { isImperialMode } = useImperialMode();
-    const [active, setActive] = useState(false);
-    const timeoutRef = useRef<number | null>(null);
-
-    useEffect(
-        () => () => {
-            if (timeoutRef.current !== null) window.clearTimeout(timeoutRef.current);
-        },
-        [],
-    );
-
-    const trigger = useCallback(() => {
-        if (!isImperialMode) return;
-        if (timeoutRef.current !== null) window.clearTimeout(timeoutRef.current);
-        setActive(true);
-        timeoutRef.current = window.setTimeout(() => {
-            timeoutRef.current = null;
-            setActive(false);
-        }, 300);
-    }, [isImperialMode]);
-
-    return { active: isImperialMode && active, trigger };
 }
 
 export function useImperialLoadingText(fallback: string, scope: string) {

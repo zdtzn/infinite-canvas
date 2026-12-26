@@ -84,6 +84,7 @@ export type CanvasNodeMetadata = {
     primaryImageId?: string;
     imageBatchExpanded?: boolean;
     derivedFromNodeId?: string;
+    danqingOrigin?: { transferId: string; version: string; hasMask: boolean; names: string[] };
     variantGroupId?: string;
     versionLabel?: string;
     isPrimaryVersion?: boolean;

@@ -14,7 +14,6 @@ import { CanvasAudioSettingsPopover, type CanvasAudioSettingKey } from "./canvas
 import { CanvasVideoSettingsPopover } from "./canvas-video-settings-popover";
 import { CanvasTextSettingsPopover } from "./canvas-text-settings-popover";
 import type { CanvasGenerationMode, CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
-import { useImperialGenerationCue } from "@/features/cultivation/imperial-mode";
 
 type CanvasConfigNodePanelProps = {
     node: CanvasNodeData;
@@ -45,7 +44,6 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
     const hasAnyInput = Boolean(inputSummary.textCount || inputSummary.imageCount || inputSummary.videoCount || inputSummary.audioCount);
     const hasComposerContent = Boolean((node.metadata?.composerContent ?? node.metadata?.prompt ?? "").trim());
     const canGenerate = hasComposerContent || (mode === "audio" ? inputSummary.textCount > 0 : hasAnyInput);
-    const imperialGenerationCue = useImperialGenerationCue();
 
     return (
         <div className="flex h-full w-full cursor-move flex-col px-3 pb-3 pt-7 text-sm" style={{ color: theme.node.text }} onWheel={(event) => event.stopPropagation()}>
@@ -173,7 +171,6 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                         onStop(node.id);
                         return;
                     }
-                    imperialGenerationCue.trigger();
                     onGenerate(node.id);
                 }}
             >
@@ -187,7 +184,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                     ) : (
                         <>
                             <Play className="size-4" />
-                            <span>{imperialGenerationCue.active ? "天地法则演化中……" : "开始生成"}</span>
+                            <span>开始生成</span>
                         </>
                     )}
                 </span>

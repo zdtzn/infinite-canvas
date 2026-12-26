@@ -53,6 +53,8 @@ import type { InsertAssetPayload } from "@/components/canvas/asset-picker-modal"
 import { CanvasSidePanel } from "@/components/canvas/canvas-side-panel";
 import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
 import { useAgentStore } from "@/stores/use-agent-store";
+import { useCanvasSidePanelStore } from "@/stores/use-canvas-side-panel-store";
+import { transferPlacement } from "@/lib/canvas/transfer-placement";
 import { firstConfigView } from "@/lib/canvas/first-config-view";
 import { hasAgentUrlBootstrap, requestsAgentSetup } from "@/lib/agent/agent-url-bootstrap";
 import { resolveImageModelSettings } from "@/stores/image-model-settings";
@@ -112,6 +114,8 @@ import { getNodeDefinition, isBuiltinNodeType as isBuiltinType, useNodeRegistryV
 import { registerBuiltinNodes } from "@/components/canvas/nodes/builtin-nodes";
 import { CanvasRefreshShell } from "@/components/canvas/canvas-refresh-shell";
 import { CanvasTopBar } from "@/components/canvas/canvas-top-bar";
+import { ImperialEdgeFlow, type EdgeFlow } from "@/components/canvas/imperial-edge-flow";
+import { useGenerationSettlement } from "@/features/cultivation/use-generation-settlement";
 import { useImperialMode } from "@/features/cultivation/imperial-mode";
 import { GenerationFailureToast, generationFailureFeedback } from "@/features/cultivation/generation-messages";
 import { cultivationProfileQueryKey, useCultivationProfile } from "@/features/cultivation/queries";
@@ -140,6 +144,8 @@ import { branchServerProject, cancelServerJob, fetchCanvasJobReceipt, fetchServe
 import { PUBLIC_MODE } from "@/constant/runtime-config";
 import { useCanvasProjectLock } from "@/pages/canvas/hooks/use-canvas-project-lock";
 import { canvasBranchTitle } from "../../../../shared/canvas-project-title";
+import { canvasOrigin, type WorkRecipe } from "@/lib/work-recipe";
+import { issueTransfer } from "@/services/work-transfer";
 import { readCreativeImageTransfer } from "@/lib/creative-image-transfer";
 
 const CanvasVersionCompareDialog = lazyRoute(() => import("@/components/canvas/canvas-version-compare-dialog").then(({ CanvasVersionCompareDialog: Component }) => ({ default: Component })));
@@ -329,7 +335,9 @@ export default function CanvasPage() {
 
 function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: number; ownsEditor: () => boolean; beforeHandoff: React.RefObject<(() => void) | null> }) {
     const { message, modal } = App.useApp();
-    const { isDouEmperor, generationSuccessMessage } = useImperialMode();
+    const { isDouEmperor, effects } = useImperialMode();
+    const edgeFlow = useRef<EdgeFlow>(null);
+    const notifySuccess = useGenerationSettlement();
     const queryClient = useQueryClient();
     const { data: cultivationProfile } = useCultivationProfile();
     // 订阅节点注册表版本,插件动态注册/卸载后驱动画布重渲染
@@ -968,6 +976,8 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
         };
     }, [activeChatId, backgroundMode, chatSessions, commitHistory, connections, createHistoryEntry, documentNodes, isNodeDragging, isNodeResizing, projectLoaded, showImageInfo]);
 
+    useLayoutEffect(() => { viewportRef.current = viewport; }, [viewport]);
+
     useLayoutEffect(() => {
         if (!projectLoaded || isNodeDragging || !canPersistCanvas()) return;
         const durable = canvasDocumentDuringUploads(documentNodes, connections, pendingImageUploadsRef.current);
@@ -976,7 +986,11 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
         if (saved && shallow({ ...document, nodes: saved.nodes, connections: saved.connections }, saved) &&
             sameCanvasItems(document.nodes, saved.nodes) && sameCanvasItems(document.connections, saved.connections)) return;
         lastSavedDocumentRef.current = document;
-        updateProject(projectId, document);
+        // The initial auto-center is local until the first node exists. Save both together.
+        if (!saved?.nodes.length && document.nodes.length) {
+            lastSavedViewportRef.current = viewportRef.current;
+            updateProject(projectId, { ...document, viewport: viewportRef.current });
+        } else updateProject(projectId, document);
     }, [activeChatId, backgroundMode, canPersistCanvas, chatSessions, connections, documentNodes, isNodeDragging, projectId, projectLoaded, showImageInfo, updateProject]);
 
     useEffect(() => {
@@ -1035,11 +1049,10 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
         nodesRef.current = nodes;
         connectionsRef.current = connections;
         selectedNodeIdsRef.current = selectedNodeIds;
-        viewportRef.current = viewport;
         connectingParamsRef.current = connectingParams;
         connectionTargetNodeIdRef.current = connectionTargetNodeId;
         pendingConnectionCreateRef.current = pendingConnectionCreate;
-    }, [nodes, connections, selectedNodeIds, viewport, connectingParams, connectionTargetNodeId, pendingConnectionCreate]);
+    }, [nodes, connections, selectedNodeIds, connectingParams, connectionTargetNodeId, pendingConnectionCreate]);
 
     useLayoutEffect(() => {
         selectionBoxRef.current = selectionBox;
@@ -1783,9 +1796,9 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
     }, [activeChatId, backgroundMode, chatSessions, createSnapshot, getDocumentNodes, message, projectId, showImageInfo]);
 
     const openVersionCompare = useCallback(() => {
-        const selectedImages = nodesRef.current.filter((node) => selectedNodeIdsRef.current.has(node.id) && node.type === CanvasNodeType.Image && Boolean(node.metadata?.content));
-        if (selectedImages.length !== 2) {
-            message.info("请选择两张已生成的图片进行比较");
+        const available = nodesRef.current.filter((node) => node.type === CanvasNodeType.Image && Boolean(node.metadata?.content));
+        if (available.length < 2) {
+            message.info("画布上至少需要两张图片才可以比较");
             return;
         }
         setVersionCompareOpen(true);
@@ -2510,6 +2523,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
         const selectedIds = selectedNodeIdsRef.current;
         const selected = nodesRef.current.filter((node) => selectedIds.has(node.id) && !node.metadata?.locked);
         if (selected.length < 2 && mode !== "grid") return;
+        edgeFlow.current?.pause();
         const bounds = selected.reduce(
             (acc, node) => ({
                 left: Math.min(acc.left, node.position.x),
@@ -3359,7 +3373,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
             let pendingChildIds: string[] = [];
             try {
                 const generationContext = await hydrateNodeGenerationContext(
-                    buildNodeGenerationContext(nodeId, nodesRef.current, connectionsRef.current, editingTextNode ? `请根据要求修改以下文本。\n\n原文：\n${sourceTextContent}\n\n修改要求：\n${prompt}` : prompt),
+                    buildNodeGenerationContext(nodeId, nodesRef.current, connectionsRef.current, editingTextNode ? `请根据要求修改以下文本。\n\n原文：\n${sourceTextContent}\n\n修改要求：\n${prompt}` : prompt, mode === "image" && isDouEmperor && !!edgeFlow.current),
                 );
                 const effectivePrompt = applyCameraPrompt(generationContext.prompt.trim(), sourceNode?.metadata?.camera, mode);
                 if (!isCurrentGeneration(runController)) {
@@ -3484,7 +3498,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
 
                     const slots = new Map(targetIds.map((id) => [id, startGenerationRequest(id, nodeId, nodeId, count > 1 ? new AbortController() : runController)]));
                     if (count > 1 && rootId !== nodeId) startGenerationRequest(rootId, nodeId, nodeId, runController);
-                    let hasSuccess = false;
+                    let successCount = 0;
                     let hasFailure = false;
                     let failureReason: unknown;
                     const slotConcurrency = resolveImageSlotConcurrency(resolvedGenerationSettings.channel.baseUrl, generationConfig.model, cultivationProfile?.maxConcurrency || 1);
@@ -3497,6 +3511,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                                 : await requestGeneration({ ...generationConfig, count: "1" }, effectivePrompt, imageRequestOptions(targetId, controller, generationConfig)).then((items) => items[0]);
                             if (!isCurrentGeneration(controller)) return false;
                             const uploaded = await imageSaver.prepare(image, generationConfig.imageOutputFormat);
+                            if (!isCurrentGeneration(controller) || !isCurrentGeneration(runController)) return false;
                             const imageSize = fitNodeSize(uploaded.width, uploaded.height, imageConfig.width, imageConfig.height);
                             setGenerationNodes(controller, (prev) => {
                                 const root = prev.find((node) => node.id === rootId);
@@ -3522,14 +3537,18 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                                     return node;
                                 });
                             });
-                            hasSuccess = true;
+                            successCount++;
+                            if (successCount === 1 && generationContext.imageConnectionIds) {
+                                const output = batchConnections.find(edge => edge.toNodeId === rootId);
+                                edgeFlow.current?.emit([...(output ? [output.id] : []), ...generationContext.imageConnectionIds]);
+                            }
                             if (isConfigNode) setGenerationNodes(controller, (prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS, errorDetails: undefined } } : node)));
                             return true;
                         } catch (error) {
                             if (!isCurrentGeneration(controller) || isGenerationCanceled(error)) return false;
                             const errorDetails = friendlyErrorMessage(error);
                             hasFailure = true;
-                            failureReason ??= errorDetails;
+                            if (!failureReason || isImageSubmissionUnconfirmed(errorDetails)) failureReason = errorDetails;
                             setGenerationNodes(controller, (prev) => prev.map((node) => (node.id === targetId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails } } : node)));
                         } finally {
                             finishGenerationRequest(targetId, controller);
@@ -3539,10 +3558,11 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                     void queryClient.invalidateQueries({ queryKey: cultivationProfileQueryKey });
                     if (count > 1) finishGenerationRequest(rootId, runController);
                     if (!isCurrentGeneration(runController)) return;
-                    if (hasSuccess && isDouEmperor) message.success(generationSuccessMessage("图片已生成"));
+                    const hasSuccess = successCount > 0;
+                    if (isDouEmperor && successCount === targetIds.length) notifySuccess(successCount, "图片已生成");
                     if (hasFailure) {
                         message.error({
-                            content: <GenerationFailureToast feedback={generationFailureFeedback(failureReason, { isDouEmperor })} supplementary={hasSuccess ? "已成的画卷已保留，未成部分可再次执笔。" : undefined} />,
+                            content: <GenerationFailureToast feedback={generationFailureFeedback(failureReason, { isDouEmperor })} supplementary={hasSuccess ? "已成的画卷已保留，请核对其余任务状态。" : undefined} />,
                             duration: 2,
                         });
                     }
@@ -3739,7 +3759,7 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                 if (isCurrentGeneration(runController)) setRunningNodeId(null);
             }
         },
-        [imageRequestOptions, imageSaver, isCurrentGeneration, setGenerationNodes, cultivationProfile?.maxConcurrency, effectiveConfig, finishGenerationRequest, generationSuccessMessage, isAiConfigReady, isDouEmperor, message, openConfigDialog, queryClient, startGenerationRequest, requestCanvasVideo],
+        [imageRequestOptions, imageSaver, isCurrentGeneration, setGenerationNodes, cultivationProfile?.maxConcurrency, effectiveConfig, finishGenerationRequest, notifySuccess, isAiConfigReady, isDouEmperor, message, openConfigDialog, queryClient, startGenerationRequest, requestCanvasVideo],
     );
     useEffect(() => {
         generateNodeRef.current = handleGenerateNode;
@@ -4001,38 +4021,63 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
     );
 
     const insertAssistantImage = useCallback(
-        async (image: CanvasAssistantImage) => {
+        async (image: CanvasAssistantImage, work?: WorkRecipe) => {
+            const owner = toolSessionRef.current.userId;
             const storedImage = image.storageKey ? { url: image.dataUrl, storageKey: image.storageKey, width: 1, height: 1, bytes: 0, mimeType: "image/png" } : await uploadImage(image.dataUrl);
             const meta = storedImage.width === 1 && storedImage.height === 1 ? await readImageMeta(storedImage.url) : storedImage;
+            if (!toolSessionRef.current.active || owner !== toolSessionRef.current.userId || !canPersistCanvas()) throw new Error("画布已切换，请回到原项目后重试");
             const config = fitNodeSize(meta.width, meta.height);
             const center = screenToCanvas((containerRef.current?.getBoundingClientRect().left || 0) + size.width / 2, (containerRef.current?.getBoundingClientRect().top || 0) + size.height / 2);
+            const rect = containerRef.current?.getBoundingClientRect();
+            // The sidebar is sliding in on route entry. Measure the final drawing area, not an animation frame.
+            const panel = useCanvasSidePanelStore.getState();
+            const width = panel.panelOpen && window.matchMedia("(min-width: 768px)").matches
+                ? Math.min(rect?.width || innerWidth, innerWidth - panel.width - 1) : rect?.width;
+            const placement = work && rect && width
+                ? transferPlacement({ width, height: rect.height }, viewportRef.current, nodesRef.current, config) : undefined;
             const id = `image-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
             const node: CanvasNodeData = {
                 id,
                 type: CanvasNodeType.Image,
                 title: image.prompt.slice(0, 32) || "Generated Image",
-                position: { x: center.x - config.width / 2, y: center.y - config.height / 2 },
+                position: placement?.position || { x: center.x - config.width / 2, y: center.y - config.height / 2 },
                 width: config.width,
                 height: config.height,
-                metadata: { ...imageMetadata({ ...storedImage, width: meta.width, height: meta.height }), prompt: image.prompt },
+                metadata: {
+                    ...imageMetadata({ ...storedImage, width: meta.width, height: meta.height }),
+                    ...(work ? canvasOrigin(image.id, work) : {}), prompt: image.prompt,
+                },
             };
 
             setNodes((prev) => [...prev, node]);
             setSelectedNodeIds(new Set([id]));
             setSelectedConnectionId(null);
-            setDialogNodeId(id);
+            setDialogNodeId(placement ? null : id);
+            if (placement) setViewport(placement.viewport);
         },
-        [screenToCanvas, size.height, size.width],
+        [canPersistCanvas, screenToCanvas, size.height, size.width],
     );
 
     useEffect(() => {
         const transfer = readCreativeImageTransfer(location.state, PUBLIC_MODE ? toolUserId : undefined);
         if (!projectLoaded || !transfer || consumedImageTransferRef.current === transfer.id) return;
         consumedImageTransferRef.current = transfer.id;
-        void insertAssistantImage({ id: transfer.id, prompt: transfer.prompt || transfer.title, dataUrl: transfer.dataUrl, storageKey: transfer.storageKey })
-            .then(() => message.success("已将丹青台图片加入当前画布"))
-            .catch((error) => message.error(userFacingErrorMessage(error, "图片未能加入画布，请再试一次")))
-            .finally(() => navigate(`${location.pathname}${location.search}`, { replace: true, state: null }));
+        const finish = () => {
+            if (!toolSessionRef.current.active || toolSessionRef.current.userId !== toolUserId) return false;
+            navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+            return true;
+        };
+        if (nodesRef.current.some(node => node.metadata?.danqingOrigin?.transferId === transfer.id)) {
+            finish();
+            return;
+        }
+        // Ant messages are thenable and settle on dismissal. Clear the transfer before showing a toast.
+        void insertAssistantImage({ id: transfer.id, prompt: transfer.prompt || transfer.title, dataUrl: transfer.dataUrl, storageKey: transfer.storageKey }, transfer.recipe)
+            .then(() => {
+                if (finish()) void message.success("已将丹青台图片加入当前画布");
+            }, (error) => {
+                if (finish()) void message.error(userFacingErrorMessage(error, "图片未能加入画布，请再试一次"));
+            });
     }, [insertAssistantImage, location.pathname, location.search, location.state, message, navigate, projectLoaded, toolUserId]);
 
     const insertAssistantText = useCallback(
@@ -4370,6 +4415,10 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
                                     />
                                 );
                             })}
+                        {effects !== "silent" && canEdit && (
+                            <ImperialEdgeFlow ref={edgeFlow} viewport={viewport} container={containerRef}
+                                busy={isNodeDragging || isNodeResizing || !!connectingParams || !!selectionBox} effects={effects} />
+                        )}
                         {connectingParams ? <ActiveConnectionPath node={nodeById.get(connectingParams.nodeId)} handle={connectingParams} mouseWorld={mouseWorld} target={connectionTargetNodeId ? nodeById.get(connectionTargetNodeId) : undefined} /> : null}
                     </svg>
 
@@ -4554,7 +4603,10 @@ function InfiniteCanvasPage({ reload, ownsEditor, beforeHandoff }: { reload: num
 
                 {versionCompareOpen ? (
                     <Suspense fallback={<CanvasToolLoading />}>
-                        <CanvasVersionCompareDialog nodes={nodes.filter((node) => selectedNodeIds.has(node.id) && node.type === CanvasNodeType.Image && Boolean(node.metadata?.content)).slice(0, 2)} open onClose={() => setVersionCompareOpen(false)} />
+                        <CanvasVersionCompareDialog nodes={nodes.filter((node) => node.type === CanvasNodeType.Image && Boolean(node.metadata?.content))} selectedIds={selectedNodeIds} open onClose={() => setVersionCompareOpen(false)} onAdopt={(work) => {
+                            if (!canPersistCanvas()) return;
+                            navigate("/image", { state: issueTransfer(PUBLIC_MODE ? toolUserId : "local", { kind: "recipe", work, source: "洞天" }) });
+                        }} />
                     </Suspense>
                 ) : null}
 

@@ -1,3 +1,5 @@
+import type { WorkRecipe } from "./work-recipe";
+
 export const CREATIVE_IMAGE_TRANSFER_STATE_KEY = "creativeImageTransfer";
 
 export type CreativeImageTransfer = {
@@ -6,6 +8,7 @@ export type CreativeImageTransfer = {
     ownerUserId?: string;
     title: string;
     prompt: string;
+    recipe?: WorkRecipe;
     dataUrl: string;
     storageKey?: string;
     thumbnailKey?: string;

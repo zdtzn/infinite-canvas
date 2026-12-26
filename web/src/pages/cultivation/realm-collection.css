@@ -126,3 +126,31 @@
     .realm-collection-grid .is-current img { animation: none; }
     .realm-collection-grid button { transition: none; }
 }
+
+/* Keep the artist's portrait and controls visible together on a phone. */
+.palace-redesign .dep-studio-actions { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+.palace-redesign :is(.dep-replay,.dep-options) { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:44px; min-width:44px; padding:0 10px; color:#eed7a0; border-radius:8px; cursor:pointer; font-size:14px; }
+.palace-redesign :is(.dep-replay,.dep-options):hover { background: #d8ae561c; }
+.palace-redesign .dep-hero-art, .palace-redesign .dep-star-field { animation-iteration-count: 1; }
+@media(max-width:760px) {
+    .palace-redesign .dep-hero { min-height:auto; height:auto; padding-bottom:10px; }
+    .palace-redesign .dep-hero-toolbar { padding-top:14px; gap:12px; }
+    .palace-redesign .dep-hero-center { display:grid; grid-template-columns:40% minmax(0,1fr); gap:4px; width:calc(100% - 24px); margin:16px auto 0; padding:0; }
+    .palace-redesign .dep-imperial-crest { grid-column:1; grid-row:1 / 5; width:100%; height:auto; align-self:center; }
+    .palace-redesign .dep-hero-center .dep-sovereign-copy { display:contents; }
+    .palace-redesign .dep-arrival-mark, .palace-redesign .dep-emperor-title-wrap, .palace-redesign .dep-emperor-rank, .palace-redesign .dep-emperor-state { grid-column:2; align-self:center; text-align:center; margin:0; }
+    .palace-redesign .dep-arrival-mark { font-size:11px; letter-spacing:.1em; justify-self:center; align-self:end; }
+    .palace-redesign .dep-emperor-title { font-size:clamp(46px,14vw,76px); }
+    .palace-redesign .dep-emperor-rank { font-size:clamp(13px,3.55vw,18px); letter-spacing:.04em; }
+    .palace-redesign .dep-emperor-state { align-self:start; font-size:13px; line-height:1.6; padding:0 8px; }
+    .palace-redesign .dep-emperor-decree { display:none; }
+    .palace-redesign .dep-hero-metrics,.palace-redesign .dep-studio-actions { grid-column: 1 / -1; justify-self:center; width:100%; }
+    .palace-redesign .dep-hero-metrics { padding: 12px 0; margin:8px 0; }
+    .palace-redesign .dep-studio-actions { gap:4px; justify-content:center; }
+    .palace-redesign .dep-create-action { padding:8px 12px; min-height:44px; letter-spacing:0; font-size:14px; }
+    .palace-redesign :is(.dep-replay,.dep-options) { padding:0 6px; font-size:13px; }
+}
+@media(max-width:355px) {
+    .palace-redesign .dep-create-action svg:last-child { display:none; }
+    .palace-redesign .dep-create-action { padding:6px; }
+}

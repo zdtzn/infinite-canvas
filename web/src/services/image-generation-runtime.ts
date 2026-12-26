@@ -27,10 +27,14 @@ export type GeneratedImage = {
     mimeType?: string;
     persisted?: boolean;
     archiveError?: string;
+    /** Promoting an available original into the library is separate from recovering a temporary file. */
+    assetSave?: "saving" | "failed";
     expiresAt?: string;
 };
 
 export type GenerationResult = {
+    /** Foreground cues belong only to the current run, never to restored tasks or history. */
+    live?: { acceptedAt?: number; completedAt?: number };
     progress?: ServerJobProgress;
     id: string;
     status: "pending" | "success" | "failed" | "canceled";
@@ -207,6 +211,7 @@ export async function retryImageGeneration(index: number, snapshot: ImageGenerat
         error: undefined,
         image: undefined,
         startedAt: undefined,
+        live: undefined,
         progress: undefined,
         cancelRequested: false,
         cancelError: undefined,
@@ -304,6 +309,7 @@ export function replaceImageGenerationResult(image: GeneratedImage) {
         results: job.results.map((result) => {
             if (result.image?.id !== image.id) return result;
             if (result.image.persisted !== false && image.persisted === false) return result;
+            if (result.image.storageKey && !image.storageKey) return result;
             replaced = true;
             return { ...result, image };
         }),
@@ -360,14 +366,14 @@ export function retryImageGenerationArchive(image: GeneratedImage, expectedUserI
     return operation;
 }
 
-async function runGeneration(jobId: string, snapshot: ImageGenerationSnapshot, onComplete: CompletionHandler | undefined, slotRunner: SlotRunner, ownerUserId: string, ownerVersion: number, slotConcurrency: number) {
+async function runGeneration(jobId: string, snapshot: ImageGenerationSnapshot, onComplete: CompletionHandler | undefined, slotRunner: SlotRunner, ownerUserId: string, ownerVersion: number, slotConcurrency: number, restoring = false) {
     const job = jobs.find((item) => item.id === jobId);
     if (!job) return;
 
     await settleWithConcurrency(job.results, slotConcurrency, (_result, index) => {
         if (runtimeOwnerUserId !== ownerUserId || hydrationVersion !== ownerVersion) throw new DOMException("Aborted", "AbortError");
         const current = jobs.find((item) => item.id === jobId)?.results[index];
-        return current?.status === "pending" ? runGenerationSlot(jobId, index, snapshot, slotRunner, ownerUserId) : Promise.resolve(current?.image);
+        return current?.status === "pending" ? runGenerationSlot(jobId, index, snapshot, slotRunner, ownerUserId, restoring) : Promise.resolve(current?.image);
     });
 
     if (runtimeOwnerUserId !== ownerUserId || hydrationVersion !== ownerVersion) return;
@@ -387,7 +393,9 @@ function finishJob(jobId: string): ImageGenerationCompletion | undefined {
     const successCount = successImages.length;
     const failCount = job.results.filter((result) => result.status === "failed").length;
     const canceledCount = job.results.filter((result) => result.status === "canceled").length;
-    const error = job.results.find((result) => result.status === "failed")?.error;
+    // A single ambiguous submission makes retrying or promising a group refund unsafe.
+    const error = job.results.find((result) => result.status === "failed" && isImageSubmissionUnconfirmed(result.error))?.error
+        || job.results.find((result) => result.status === "failed")?.error;
     const durationMs = Date.now() - job.startedAt;
     const serverJobIds = [...new Set(job.results.flatMap((result) => result.serverJobId ? [result.serverJobId] : []))];
     updateJob(jobId, { status: successCount ? "succeeded" : failCount ? "failed" : "canceled", successCount, failCount, elapsedMs: durationMs, error });
@@ -395,7 +403,7 @@ function finishJob(jobId: string): ImageGenerationCompletion | undefined {
     return { successImages, serverJobIds, successCount, failCount, canceledCount, error, durationMs };
 }
 
-async function runGenerationSlot(jobId: string, index: number, snapshot: ImageGenerationSnapshot, slotRunner: SlotRunner = requestImageSlot, expectedUserId = runtimeOwnerUserId) {
+async function runGenerationSlot(jobId: string, index: number, snapshot: ImageGenerationSnapshot, slotRunner: SlotRunner = requestImageSlot, expectedUserId = runtimeOwnerUserId, restoring = false) {
     const results = jobs.find((job) => job.id === jobId)?.results;
     const currentResult = results?.[index];
     if (!results || !currentResult || currentResult.status !== "pending") throw new DOMException("Aborted", "AbortError");
@@ -439,7 +447,12 @@ async function runGenerationSlot(jobId: string, index: number, snapshot: ImageGe
             const current = jobs.find((job) => job.id === jobId)?.results[index];
             if (current?.status !== "pending" || current.id !== currentResult.id || current.serverJobId !== progress.jobId) return;
             if (JSON.stringify(current.progress) === JSON.stringify(progress)) return;
-            updateResult(jobId, index, { progress });
+            const accepted = !restoring && !current.live && !current.cancelRequested && progress.jobId &&
+                progress.phase === "waiting_upstream" && !progress.reconnecting && !progress.previewImage;
+            updateResult(jobId, index, {
+                progress,
+                ...(accepted ? { live: { acceptedAt: typeof document === "undefined" || document.hidden ? 0 : Date.now() } } : {}),
+            });
         };
         const request = existingServerJobId
             ? restoreServerImage(existingServerJobId, expectedUserId, onServerJobArchived, signal, onProgress)
@@ -450,7 +463,10 @@ async function runGenerationSlot(jobId: string, index: number, snapshot: ImageGe
         signal.throwIfAborted();
         if (!isCurrent()) throw new DOMException("Aborted", "AbortError");
         const persistedImage = archivedImage || (serverJobId ? { ...nextImage, serverJobId } : nextImage);
-        updateResult(jobId, index, { status: "success", image: persistedImage, cancelRequested: false, cancelError: undefined });
+        updateResult(jobId, index, {
+            status: "success", image: persistedImage, cancelRequested: false, cancelError: undefined,
+            live: restoring || typeof document === "undefined" || document.hidden ? undefined : { completedAt: Date.now() },
+        });
         if (persistedImage.persisted === false) void retryImageGenerationArchive(persistedImage, expectedUserId);
         return persistedImage;
     } catch (error) {
@@ -624,7 +640,7 @@ function hydrateRuntime() {
                     }
                 }
                 if (job.status !== "running" || !job.snapshot) continue;
-                void runGeneration(job.id, job.snapshot, undefined, requestImageSlot, ownerUserId, version, job.slotConcurrency || job.results.length);
+                void runGeneration(job.id, job.snapshot, undefined, requestImageSlot, ownerUserId, version, job.slotConcurrency || job.results.length, true);
             }
         })
         .catch(() => undefined);
@@ -646,6 +662,11 @@ async function persistCurrentJob() {
         jobs: jobs.map(
             (job): ImageGenerationJob => ({
                 ...job,
+                results: job.results.map(({ live: _cue, ...result }) =>
+                    result.image?.assetSave === "saving"
+                        ? { ...result, image: { ...result.image, assetSave: "failed" as const } }
+                        : result,
+                ),
                 references: job.references.map(stripReferenceData),
                 snapshot: job.snapshot
                     ? {

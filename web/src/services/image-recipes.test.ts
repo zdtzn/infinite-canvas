@@ -33,3 +33,27 @@ test("flush serializes pending writes and keeps the last edit even if one write 
     expect(await error).toBe("error");
     await Promise.all([first, last]);
 });
+
+test("a reload restores only the unsaved revision of this account and tab and clears it after a confirmed save", async () => {
+    const { stageDraftReload, restoreDraftReload, clearDraftReload } = await import("./image-recipes");
+    const store = new Map<string, string>();
+    const storage = {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, text: string) => { store.set(key, text); },
+        removeItem: (key: string) => { store.delete(key); },
+    };
+    const key = recipeKey("one", "draft", "A");
+    const latest = { ...saved, prompt: "云海 · 最后一笔", updatedAt: saved.updatedAt + 1 };
+    expect(stageDraftReload(key, latest, storage)).toBe(true);
+    expect([...store.values()].join("")).not.toContain("blob:xyz");
+    expect(restoreDraftReload(recipeKey("two", "draft", "A"), null, storage)).toBeUndefined();
+    expect(restoreDraftReload(recipeKey("one", "draft", "B"), null, storage)).toBeUndefined();
+    clearDraftReload(key, saved, storage);
+    expect(restoreDraftReload(key, saved, storage)).toEqual(latest);
+    clearDraftReload(key, latest, storage);
+    expect(store.size).toBe(0);
+    stageDraftReload(key, saved, storage);
+    expect(restoreDraftReload(key, latest, storage)).toBeUndefined();
+    expect(store.size).toBe(0);
+    expect(stageDraftReload(key, latest, { ...storage, setItem() { throw new Error("quota"); } })).toBe(false);
+});

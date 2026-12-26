@@ -1,6 +1,7 @@
 import { Crown } from "lucide-react";
 import { Switch } from "antd";
 
+import { ImperialIntensity } from "./imperial-intensity";
 import { useImperialMode } from "./imperial-mode";
 
 export function ImperialModePreferences() {
@@ -29,6 +30,8 @@ export function ImperialModePreferences() {
                 </div>
                 <Switch checked={imperialWelcomeEnabled} onChange={setImperialWelcomeEnabled} aria-label="入场礼遇" />
             </div>
+            <ImperialIntensity />
+            <p className="text-xs text-muted-foreground">工作区和掌教殿的浅深色可在头像菜单中单独切换。</p>
         </section>
     );
 }

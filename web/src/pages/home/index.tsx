@@ -41,7 +41,7 @@ export default function IndexPage() {
     const { data: cultivation } = useCultivationProfile();
     const showcaseRef = useRef<HTMLElement>(null);
     const [showcaseEnabled, setShowcaseEnabled] = useState(false);
-    const { isImperialMode } = useImperialMode();
+    const { isImperialMode, effects } = useImperialMode();
     const promptSourcesRevision = usePromptSourceStore((state) => state.sources.map((source) => [source.id, source.name, source.githubUrl, source.enabled ? "1" : "0", source.script].join("\n")).join("\n---\n"));
     const visiblePromptShowcase = useMemo(() => selectHomepagePromptWindow(promptShowcase, showcaseOffset), [promptShowcase, showcaseOffset]);
     const promptIndexes = useMemo(() => new Map(promptShowcase.map((item, index) => [promptIdentity(item), index])), [promptShowcase]);
@@ -93,7 +93,7 @@ export default function IndexPage() {
             {/* ── 山门 · 全屏 Hero ─────────────────────────── */}
             <div className="home-hero-stage">
                 {isImperialMode ? (
-                    <ImperialRealm />
+                    <ImperialRealm still={effects !== "full"} />
                 ) : (
                     <section className="shj-hero relative flex min-h-[calc(100dvh-3.5rem)] flex-col items-center justify-center overflow-hidden">
                         <img className="shj-hero-image" src="/images/hero-main.webp" alt="" aria-hidden="true" loading="eager" fetchPriority="high" decoding="async" />

@@ -25,3 +25,12 @@ test("recorded outcomes determine group size when request metadata is missing", 
     expect(imageHistorySummary({ failCount: 3, status: "失败" })).toMatchObject({ label: "失败 · 0/3张", retryCount: 3 });
     expect(imageHistorySummary({ status: "失败" })).toMatchObject({ label: "失败 · 0/1张", retryCount: 1 });
 });
+
+test("an unconfirmed receipt is never presented as a final failure or a resolved partial group", () => {
+    for (const successCount of [0, 1]) {
+        expect(imageHistorySummary({ unconfirmed: true, successCount, failCount: 1 })).toMatchObject({
+            outcome: "unconfirmed",
+            label: `有待确认结果 · ${successCount}/${successCount + 1}张`,
+        });
+    }
+});

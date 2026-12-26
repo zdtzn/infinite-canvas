@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "bun:test";
 import ts from "typescript";
+import { workRecipe } from "@/lib/work-recipe";
 import { useUserStore } from "@/stores/use-user-store";
 import { mergePersistedImagesIntoHistoryRecord } from "@/services/image-generation-history";
 
 // Exercise the page's actual closures without mounting its unrelated canvas/editor dependencies.
 const source = ts.createSourceFile("index.tsx", readFileSync(new URL("./index.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const names = new Set(["beginResultTransfer", "ensureStoredResult", "buildResultTransfer", "sendResultToCanvas", "sendResultToColorAlchemy", "retryResultArchive"]);
+const names = new Set(["beginResultTransfer", "ensureStoredResult", "resultRecipe", "buildResultTransfer", "sendResultToCanvas", "sendResultToColorAlchemy", "retryResultArchive"]);
 const snippets: string[] = [];
 function collect(node: ts.Node) {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && names.has(node.name.text)) snippets.push(`const ${node.getText(source)};`);
@@ -18,7 +19,7 @@ collect(source);
 const makeHandlers = new Function("deps", ts.transpileModule(`
     const { useEffect, resultTransferLifetimeRef, useUserStore, PUBLIC_MODE, historyUserId, uploadImage,
         replaceImageGenerationResult, setPreviewLog, navigate, preloadRoute, creativeImageTransferState,
-        previewLog, generationJob, effectiveConfig, prompt, generationUserPrompt,
+        previewLog, generationJob, effectiveConfig, prompt, generationUserPrompt, workRecipe,
         retryImageGenerationArchive, mergePersistedImagesIntoHistoryRecord, logs, setLogs, saveLog } = deps;
     ${snippets.join("\n")}
     return { sendResultToCanvas, sendResultToColorAlchemy, retryResultArchive };
@@ -46,7 +47,7 @@ for (const destination of ["Canvas", "ColorAlchemy"]) {
                 replaceImageGenerationResult: () => effects.push("replace"), setPreviewLog: () => effects.push("preview"),
                 navigate: (_url: string, options: { state: { creativeImageTransfer: { ownerUserId?: string } } }) => { effects.push("navigate"); transfers.push(options.state.creativeImageTransfer); },
                 preloadRoute: () => effects.push("preload"), creativeImageTransferState: (transfer: unknown) => ({ creativeImageTransfer: transfer }),
-                previewLog: null, generationJob: null, effectiveConfig: {}, prompt: "test", generationUserPrompt: (text: string) => text,
+                workRecipe, previewLog: null, generationJob: null, effectiveConfig: {}, prompt: "test", generationUserPrompt: (text: string) => text,
             });
             try {
                 const pending = handlers[`sendResultTo${destination}`](scenario === "cached-round-trip" ? { ...image, storageKey: "saved" } : image, 0);

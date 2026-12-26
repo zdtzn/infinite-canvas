@@ -4,6 +4,7 @@ import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { nanoid } from "nanoid";
 
 import { cn } from "@/lib/utils";
+import { AnswerExcerpt } from "./answer-excerpt";
 import { friendlyErrorMessage, userFacingErrorMessage } from "@/lib/friendly-error";
 import { lazyRoute } from "@/lib/lazy-route";
 import { useCopyText } from "@/hooks/use-copy-text";
@@ -1533,6 +1534,7 @@ function createOptimisticAssistantMessage(pending: PendingChatTurn, error: strin
 export const ChatBubble = memo(function ChatBubble({ item, isLatest, onAction }: { item: ChatMessage; isLatest: boolean; onAction: (action: ChatMessageAction, item: ChatMessage) => void }) {
     const isUser = item.role === "user";
     const copyText = useCopyText();
+    const answer = useRef<HTMLDivElement>(null);
     const markdownContent = item.content;
     const copyValue = item.status === "streaming" ? "" : item.content.trim() || (item.status === "failed" ? item.error?.trim() || "" : "");
     const canDelete = !item.isOptimistic && item.status !== "streaming";
@@ -1565,9 +1567,11 @@ export const ChatBubble = memo(function ChatBubble({ item, isLatest, onAction }:
                 ) : item.status === "streaming" && !item.content ? (
                     <div className="whitespace-pre-wrap break-words">正在推演...</div>
                 ) : markdownContent ? (
-                    <Suspense fallback={<div className="whitespace-pre-wrap break-words">{markdownContent}</div>}>
-                        <ChatMarkdown className="agent-streamdown chat-prose" content={markdownContent} />
-                    </Suspense>
+                    <div ref={answer}>
+                        <Suspense fallback={<div className="whitespace-pre-wrap break-words">{markdownContent}</div>}>
+                            <ChatMarkdown className="agent-streamdown chat-prose" content={markdownContent} />
+                        </Suspense>
+                    </div>
                 ) : item.status !== "failed" ? (
                     <div className="whitespace-pre-wrap break-words">未返回内容</div>
                 ) : null}
@@ -1592,6 +1596,7 @@ export const ChatBubble = memo(function ChatBubble({ item, isLatest, onAction }:
                                 />
                             </Tooltip>
                         ) : null}
+                        {!isUser && item.status === "completed" && copyValue && <AnswerExcerpt content={item.content} answer={answer} />}
                         {menuItems.length ? (
                             <Dropdown
                                 trigger={["click"]}

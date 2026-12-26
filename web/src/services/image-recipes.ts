@@ -3,7 +3,7 @@ import { nanoid } from "nanoid";
 import { assignAliases, cleanRecipeConfig, storeReference, type ImageRecipe, type RecipeReference } from "@/lib/image-recipe";
 import type { AiConfig } from "@/stores/use-config-store";
 
-export const imageRecipeStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_recipes" });
+export const imageRecipeStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_recipes", driver: localforage.INDEXEDDB });
 type Category = "draft" | "group" | "star";
 
 export function recipeKey(owner: string, category: Category, id = "") {
@@ -25,7 +25,7 @@ export function serializeRecipe(recipe: ImageRecipe, config: AiConfig, submitted
 export type StoredRecipe = ReturnType<typeof serializeRecipe>;
 type Resolver = (key?: string) => Promise<string>;
 
-export async function readRecipe(saved: StoredRecipe, resolve: Resolver): Promise<ImageRecipe> {
+export async function readRecipe(saved: Pick<StoredRecipe, "prompt" | "references" | "review">, resolve: Resolver): Promise<ImageRecipe> {
     const restore = async (slot: ReturnType<typeof storeReference>): Promise<RecipeReference> => ({
         ...slot,
         dataUrl: slot.storageKey ? await resolve(slot.storageKey).catch(() => "") : "",
@@ -81,13 +81,64 @@ export function recipeTab() {
     });
 }
 
+// Use the same last-edit handoff as the canvas. Only unsaved, serialized recipe
+// fields cross a reload in this tab. The permanent copy stays in localForage.
+type ReloadStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+const reloadKey = (key: string) => "image-reload:" + key;
+
+export function stageDraftReload(key: string, data: StoredRecipe, storage?: ReloadStore) {
+    try {
+        (storage || window.sessionStorage).setItem(reloadKey(key), JSON.stringify(data));
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+export function clearDraftReload(key: string, saved: StoredRecipe, storage?: ReloadStore) {
+    try {
+        const store = storage || window.sessionStorage;
+        const current = store.getItem(reloadKey(key));
+        if (current && (current === JSON.stringify(saved) || JSON.parse(current).updatedAt < saved.updatedAt)) store.removeItem(reloadKey(key));
+    } catch {
+        // The durable write already succeeded.
+    }
+}
+
+export function restoreDraftReload(key: string, saved: StoredRecipe | null, storage?: ReloadStore): StoredRecipe | undefined {
+    try {
+        const store = storage || window.sessionStorage;
+        if (saved) clearDraftReload(key, saved, store);
+        const value = store.getItem(reloadKey(key));
+        const draft = value && JSON.parse(value);
+        if (draft && Number.isFinite(draft.updatedAt) && typeof draft.prompt === "string" &&
+            Array.isArray(draft.references) && Array.isArray(draft.review) && draft.config) return draft;
+    } catch {
+        // Continue with the durable draft if the temporary handoff is unavailable.
+    }
+}
+
 export async function loadTabDraft(owner: string) {
     const { id, previous } = await recipeTab();
     const key = recipeKey(owner, "draft", id);
     await recipeWrites(key);
     const current = await imageRecipeStore.getItem<StoredRecipe>(key);
-    if (current) return { key, data: current };
+    // A copied tab or a browser without Web Locks gets a new write key.
+    // Read the old slot once, then only ever save to this document's own key.
+    const source = !current && previous ? recipeKey(owner, "draft", previous) : key;
+    const saved = source === key ? current : await imageRecipeStore.getItem<StoredRecipe>(source);
+    const interrupted = restoreDraftReload(source, saved);
+    if (interrupted) {
+        try {
+            await saveRecipe(key, interrupted);
+            clearDraftReload(source, interrupted);
+            return { key, data: interrupted };
+        } catch {
+            if (source !== key && stageDraftReload(key, interrupted)) clearDraftReload(source, interrupted);
+            return { key, data: interrupted, unsaved: true };
+        }
+    }
+    if (saved) return { key, data: saved };
     const drafts = await listRecipes(owner, "draft");
-    const from = drafts.find((entry) => entry.key === recipeKey(owner, "draft", previous)) || drafts[0];
-    return { key, data: from?.data };
+    return { key, data: drafts[0]?.data };
 }

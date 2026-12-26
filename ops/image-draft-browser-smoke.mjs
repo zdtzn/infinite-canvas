@@ -1,0 +1,57 @@
+// Run after building web with Node and Playwright. PROMPT_QA_PLAYWRIGHT may point to an external Playwright installation.
+// A fresh profile and a fully intercepted origin exercise the built editor without credentials or a live server.
+import assert from "node:assert/strict";
+import { access } from "node:fs/promises";
+import { resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const root = fileURLToPath(new URL("../web/dist/", import.meta.url));
+await access(resolve(root, "index.html"));
+const { chromium } = await import(process.env.PROMPT_QA_PLAYWRIGHT ? pathToFileURL(process.env.PROMPT_QA_PLAYWRIGHT).href : "playwright");
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+const origin = "http://127.0.0.1:39334";
+try {
+    for (const [width, locks] of [[1440, true], [390, true], [390, false]]) {
+        const mobile = width < 600;
+        const context = await browser.newContext({ viewport: { width, height: 880 }, isMobile: mobile, hasTouch: mobile, serviceWorkers: "block" });
+        if (!locks) await context.addInitScript(() => Object.defineProperty(navigator, "locks", { value: undefined }));
+        const submissions = [];
+        await context.route("**/*", async route => {
+            const request = route.request();
+            const url = new URL(request.url());
+            if (request.method() !== "GET") submissions.push(url.pathname);
+            if (url.origin !== origin || request.method() !== "GET" || url.pathname.startsWith("/api/")) return route.abort();
+            if (url.pathname === "/config.js") return route.fulfill({
+                contentType: "application/javascript", body: "window.__RUNTIME_CONFIG__ = { PUBLIC_MODE: false }",
+            });
+            const asset = resolve(root, url.pathname === "/image" ? "index.html" : decodeURIComponent(url.pathname.slice(1)));
+            if (!asset.startsWith(resolve(root) + sep)) return route.abort();
+            return route.fulfill({ path: asset }).catch(() => route.abort());
+        });
+        const page = await context.newPage();
+        page.setDefaultTimeout(7500);
+        const field = page.locator("textarea:visible").first();
+        const restored = async text => {
+            await page.reload();
+            await page.getByRole("status").filter({ hasText: /已恢复本机草稿|草稿保存在本机|草稿已存本机/ }).first().waitFor();
+            assert.equal(await field.inputValue(), text);
+            assert.equal(await page.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith("image-reload:"))), false);
+        };
+        await page.goto(origin + "/image");
+        await field.fill("初稿");
+        await page.getByText("草稿已存本机", { exact: true }).waitFor();
+        await field.fill("最后一次改动");
+        await restored("最后一次改动");
+        const keys = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ".repeat(3);
+        await field.press("End");
+        await field.pressSequentially(keys);
+        await restored("最后一次改动" + keys);
+        await field.fill("");
+        await restored("");
+        assert.deepEqual(submissions.filter(path => path.startsWith("/api/jobs")), []);
+        await context.close();
+        console.log(`PASS: ${width}px (locks: ${locks}) draft survives immediate reload after replacement, rapid typing and clearing`);
+    }
+} finally {
+    await browser.close();
+}

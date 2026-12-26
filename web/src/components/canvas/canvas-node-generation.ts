@@ -11,6 +11,8 @@ export type NodeGenerationContext = {
     referenceImages: ReferenceImage[];
     referenceVideos: ReferenceVideo[];
     referenceAudios: ReferenceAudio[];
+    /** Only captured for a live image request. Never written to node metadata. */
+    imageConnectionIds?: string[];
     textCount: number;
     imageCount: number;
     videoCount: number;
@@ -38,14 +40,32 @@ export type NodeGenerationInput = NodeGenerationResourceInput | {
     audio?: undefined;
 };
 
-export function buildNodeGenerationContext(nodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[], prompt: string): NodeGenerationContext {
-    const inputs = buildNodeGenerationInputs(nodeId, nodes, connections);
-    const sourceNode = nodes.find((node) => node.id === nodeId);
-    if (sourceNode?.type === CanvasNodeType.Config && Boolean(sourceNode.metadata?.composerContent?.trim())) {
-        return buildComposerGenerationContext(inputs, prompt);
+export function buildNodeGenerationContext(nodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[], prompt: string, captureEdges = false): NodeGenerationContext {
+    const index = buildCanvasResourceIndex(nodes, connections);
+    const inputs = buildNodeGenerationInputs(nodeId, nodes, connections, index);
+    const sourceNode = index.nodesById.get(nodeId);
+    const used = captureEdges ? new Set<string>() : undefined;
+    const context = sourceNode?.type === CanvasNodeType.Config && sourceNode.metadata?.composerContent?.trim()
+        ? buildComposerGenerationContext(inputs, prompt, used)
+        : buildResourceGenerationContext(inputs, prompt, used);
+    if (used) {
+        // Match the original edge, even when the selected item is a child of a connected group.
+        const config = index.configTargetByNodeId.get(nodeId);
+        const result = new Set<string>();
+        for (const id of used) {
+            const source = inputs.find(input => input.nodeId === id || (input.type === "group" && input.children.some(child => child.nodeId === id)));
+            const edge = source && (connections.find(c => c.toNodeId === config && c.fromNodeId === source.nodeId)
+                || connections.find(c => c.toNodeId === nodeId && c.fromNodeId === source.nodeId));
+            if (edge) result.add(edge.id);
+        }
+        context.imageConnectionIds = [...result];
     }
+    return context;
+}
 
+function buildResourceGenerationContext(inputs: NodeGenerationInput[], prompt: string, used?: Set<string>): NodeGenerationContext {
     const resources = flattenGenerationInputs(inputs);
+    if (used) for (const input of resources) if (input.image || input.text) used.add(input.nodeId);
     const upstreamText = resources
         .filter((input) => input.text)
         .map((input, index) => `【文本${index + 1}】\n${input.text}`)
@@ -66,7 +86,7 @@ export function buildNodeGenerationContext(nodeId: string, nodes: CanvasNodeData
     };
 }
 
-function buildComposerGenerationContext(inputs: NodeGenerationInput[], prompt: string): NodeGenerationContext {
+function buildComposerGenerationContext(inputs: NodeGenerationInput[], prompt: string, used?: Set<string>): NodeGenerationContext {
     const inputByNodeId = new Map<string, NodeGenerationInput>([...flattenGenerationInputs(inputs), ...inputs].map((input) => [input.nodeId, input]));
     const selectedInputs: NodeGenerationResourceInput[] = [];
     const labelByNodeId = new Map<string, string>();
@@ -87,6 +107,7 @@ function buildComposerGenerationContext(inputs: NodeGenerationInput[], prompt: s
                 if (!label) {
                     label = generationLabel(resource.type, counts[resource.type]++);
                     labelByNodeId.set(resource.nodeId, label);
+                    if (resource.image || resource.text) used?.add(input.nodeId);
                     if (resource.type === "text") textBlocks.push(`【${label}】\n${resource.text || ""}`);
                     else selectedInputs.push(resource);
                 }

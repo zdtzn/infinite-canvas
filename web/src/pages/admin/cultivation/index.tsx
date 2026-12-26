@@ -33,7 +33,6 @@ import { previewCultivationBreakthrough } from "@/features/cultivation/breakthro
 import { RealmIcon } from "@/features/cultivation/realm-icon";
 import { cultivationRealmHero } from "@/features/cultivation/realm-hero";
 import { cultivationAccentColor, cultivationStageLabel } from "@/features/cultivation/utils";
-import { useImperialMode } from "@/features/cultivation/imperial-mode";
 import { getAdminAntThemeConfig } from "@/lib/app-theme";
 import { friendlyErrorMessage } from "@/lib/friendly-error";
 import { formatBytes } from "@/lib/image-utils";
@@ -132,9 +131,8 @@ const adminSections = [
 
 export default function AdminCultivationPage() {
     const theme = useThemeStore((state) => state.theme);
-    const { isImperialMode } = useImperialMode();
     return (
-        <ConfigProvider theme={getAdminAntThemeConfig(theme === "dark" || isImperialMode)}>
+        <ConfigProvider theme={getAdminAntThemeConfig(theme === "dark")}>
             <App className="cultivation-admin-scope h-full min-h-0"><AdminCultivationContent /></App>
         </ConfigProvider>
     );

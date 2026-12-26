@@ -72,7 +72,7 @@ export class ServerRequestError extends Error {
         this.code = code;
     }
 }
-export type CultivationBreakthrough = { id: string; fromStageName: string; toStageName: string; status: string };
+export type CultivationBreakthrough = { id: string; fromStageName: string; toStageName: string; status: string; fromRealmId?: string; toRealmId?: string; toStageId?: string };
 export type CultivationProfile = {
     userId: string;
     displayName: string;
@@ -678,8 +678,8 @@ export async function grantWalletPackage(input: { userId: string; packageId: str
     });
 }
 
-export async function markCultivationBreakthroughSeen(id: string) {
-    await serverRequest(`/api/cultivation/breakthroughs/${encodeURIComponent(id)}/seen`, { method: "POST" });
+export async function markCultivationBreakthroughSeen(id: string, expectedUserId?: string) {
+    await serverRequest(`/api/cultivation/breakthroughs/${encodeURIComponent(id)}/seen`, { method: "POST", expectedUserId });
 }
 
 export async function fetchAdminCultivationUsers(page = 1, pageSize = 20, search = "") {

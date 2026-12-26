@@ -198,7 +198,7 @@ export function createCultivationService(
         );
     const breakthrough = database
       .query(
-        `SELECT h.id, h.from_stage_id, h.to_stage_id, h.status, f.name AS from_stage_name, t.name AS to_stage_name FROM breakthrough_history h JOIN realm_stages f ON f.id = h.from_stage_id JOIN realm_stages t ON t.id = h.to_stage_id WHERE h.user_id = ? AND h.seen_at IS NULL AND h.status IN ('automatic', 'approved') ORDER BY h.created_at DESC LIMIT 1`,
+        `SELECT h.id, h.from_stage_id, h.to_stage_id, h.status, f.name AS from_stage_name, t.name AS to_stage_name, f.realm_id AS from_realm_id, t.realm_id AS to_realm_id FROM breakthrough_history h JOIN realm_stages f ON f.id = h.from_stage_id JOIN realm_stages t ON t.id = h.to_stage_id WHERE h.user_id = ? AND h.seen_at IS NULL AND h.status IN ('automatic', 'approved') ORDER BY h.created_at DESC LIMIT 1`,
       )
       .get(userId) as Record<string, unknown> | null;
     return {
@@ -252,6 +252,9 @@ export function createCultivationService(
       breakthrough: breakthrough
         ? {
             id: String(breakthrough.id),
+            fromRealmId: String(breakthrough.from_realm_id),
+            toRealmId: String(breakthrough.to_realm_id),
+            toStageId: String(breakthrough.to_stage_id),
             fromStageName: String(breakthrough.from_stage_name),
             toStageName: String(breakthrough.to_stage_name),
             status: String(breakthrough.status),

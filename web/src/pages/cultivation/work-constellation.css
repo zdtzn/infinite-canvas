@@ -1,0 +1,83 @@
+.dep-constellation {
+    position: relative;
+    margin-bottom: 2rem;
+    padding: clamp(18px,3vw,36px);
+    color: #feebc1;
+    background: linear-gradient(100deg,#060814ee,#0b1226ab 60%,#080916b8),
+        url("/images/ref/danqing-results-cosmos.webp") center 57% / cover;
+    border: 1px solid #d2ae6c5c;
+    border-radius: 16px;
+}
+.dep-constellation header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.dep-constellation header h2 { font-size: clamp(24px,3vw,32px); letter-spacing: .09em; }
+.dep-constellation header small { font: 13px/1.5 ui-sans-serif, sans-serif; color: #e8c381; margin-left: 4px; }
+.dep-constellation header p { margin-top: 4px; font-size: 13px; color: #d1c9bb; }
+.dep-constellation header a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #f8dc9e;
+    font-size: 14px;
+    min-height: 42px;
+}
+.dep-constellation-grid {
+    display: grid;
+    grid-template-columns: repeat(6,minmax(0,1fr));
+    align-items: center;
+    gap: 6px;
+    padding: 24px 0 8px;
+    background: linear-gradient(90deg,transparent,#ddb5686e 12%,#fff3c974 50%,#ddb5686e 88%,transparent) no-repeat center 51% / 100% 1px;
+}
+.dep-unlit-star, .dep-art-star {
+    position: relative;
+    display: grid;
+    place-items: center;
+    margin: 0 auto;
+    width: clamp(70px,8vw,100px);
+    aspect-ratio: 1;
+    color: #f6d69d;
+    border: 1px solid #f1d39559;
+    border-radius: 50%;
+}
+.dep-unlit-star {
+    width: 36px;
+    background: radial-gradient(circle,#49341f,#101425 65%);
+    box-shadow: 0 0 18px #f2bd5944;
+    margin-bottom: 20px;
+}
+.dep-constellation-grid button {
+    min-width: 0;
+    color: #fae5ba;
+    font-size: 13px;
+    padding: 6px;
+    cursor: pointer;
+}
+.dep-art-star {
+    overflow: hidden;
+    outline: 1px solid #ffe3a788;
+    outline-offset: 4px;
+    background: #101224;
+    box-shadow: 0 0 24px #df9b365c;
+}
+.dep-constellation-grid button:is(:hover,:focus-visible) .dep-art-star {
+    outline-color: #fff0be;
+    box-shadow: 0 0 30px #fdbf63a3;
+}
+.dep-constellation-grid button span + span {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    margin-top: 12px;
+}
+@media(max-width: 760px) {
+    .dep-constellation-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 18px 4px; background: none; }
+    .dep-art-star { width: min(96%,72px); }
+    .dep-unlit-star { margin: auto; }
+}

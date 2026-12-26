@@ -14,16 +14,19 @@ const CultivationBreakthroughOverlay = lazyRoute(() => import("@/features/cultiv
 const ImperialWelcome = lazyRoute(() => import("@/features/cultivation/imperial-welcome").then(({ ImperialWelcome: Component }) => ({ default: Component })));
 
 export default function UserLayout({ children }: { children: ReactNode }) {
-    const { isDouEmperor, isImperialMode } = useImperialMode();
+    const { isDouEmperor, isImperialMode, effects, reducedMotion } = useImperialMode();
     const { pathname } = useLocation();
     const visualEffectsReady = useDeferredMount(650);
     // Keep the full-screen fluid simulation out of interactive workspaces.
-    const showSplashCursor = visualEffectsReady && pathname === "/";
+    const home = isImperialMode && pathname === "/";
+    const admin = pathname.startsWith("/admin/");
+    const showSplashCursor = visualEffectsReady && pathname === "/" && !reducedMotion && (!isDouEmperor || effects === "full");
 
     useEffect(() => warmupRoutesWhenIdle(pathname), [pathname]);
 
     return (
-        <div className={cn("imperial-app-shell flex h-dvh overflow-hidden bg-background text-foreground", isImperialMode && "is-imperial")}>
+        <div className={cn("imperial-app-shell flex h-dvh overflow-hidden bg-background text-foreground", home && "is-imperial dark")}
+            data-imperial-mode={home || undefined} data-imperial-effects={isDouEmperor && !admin ? effects : undefined}>
             {showSplashCursor ? (
                 <Suspense fallback={null}>
                     <SplashCursor
@@ -52,7 +55,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
             {visualEffectsReady ? (
                 <Suspense fallback={null}>
                     <CultivationBreakthroughOverlay />
-                    {isDouEmperor ? <ImperialWelcome /> : null}
+                    {isDouEmperor && !admin ? <ImperialWelcome /> : null}
                 </Suspense>
             ) : null}
         </div>

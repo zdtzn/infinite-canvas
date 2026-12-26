@@ -26,7 +26,7 @@ const SPARKS = [
     { x: 79, y: 66, dx: 16, dy: 12, duration: 37 },
 ];
 
-export function LivingWordmark({ className, sizes }: { className: string; sizes: string }) {
+export function LivingWordmark({ className, sizes, still = false }: { className: string; sizes: string; still?: boolean }) {
     const rootRef = useRef<HTMLHeadingElement>(null);
     const imageRef = useRef<HTMLImageElement>(null);
     const trackGradientId = useId();
@@ -52,7 +52,7 @@ export function LivingWordmark({ className, sizes }: { className: string; sizes:
             orbitAnimations().forEach((animation) => animation.updatePlaybackRate(1));
         };
         const syncActivity = () => {
-            const active = inView && !document.hidden && !reducedMotion.matches && root.dataset.ready === "true";
+            const active = !still && inView && !document.hidden && !reducedMotion.matches && root.dataset.ready === "true";
             root.dataset.active = String(active);
             if (!active) resetInteraction();
         };
@@ -132,7 +132,7 @@ export function LivingWordmark({ className, sizes }: { className: string; sizes:
             cancelAnimationFrame(rateFrame);
             hoverSheen?.cancel();
         };
-    }, []);
+    }, [still]);
 
     return (
         <h1 ref={rootRef} className={`living-wordmark ${className}`} data-active="false" data-ready="false" data-hovered="false">

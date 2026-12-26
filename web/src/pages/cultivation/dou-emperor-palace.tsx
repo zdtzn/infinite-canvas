@@ -1,4 +1,9 @@
-import type { ChangeEvent, RefObject } from "react";
+import { Suspense, useState, type ChangeEvent, type RefObject } from "react";
+import { Modal } from "antd";
+import { RotateCcw } from "lucide-react";
+import { useImperialMode } from "@/features/cultivation/imperial-mode";
+import { ImperialModePreferences } from "@/features/cultivation/imperial-mode-preferences";
+import { lazyRoute } from "@/lib/lazy-route";
 import type { LucideIcon } from "lucide-react";
 import { Activity, Aperture, ArrowUpRight, CalendarDays, Camera, Cpu, Expand, Focus, Gauge, ImagePlus, Infinity as InfinityIcon, Layers3, LoaderCircle, Maximize2, Orbit, Palette, ScanLine, Settings2, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -7,7 +12,10 @@ import { ProfileAvatarImage } from "@/components/ui/profile-avatar-image";
 import type { CultivationProfile } from "@/services/server-api";
 import "./dou-emperor-palace.css";
 import "./sovereign-domain.css";
+import { WorkConstellation } from "./work-constellation";
 import { RealmCollection } from "./realm-collection";
+
+const ImperialCeremony = lazyRoute(() => import("@/features/cultivation/imperial-ceremony"));
 
 type DouEmperorPalaceProps = {
     profile: CultivationProfile;
@@ -18,9 +26,10 @@ type DouEmperorPalaceProps = {
     admin: boolean;
 };
 
-
-
 export function DouEmperorPalace({ profile, avatarUrl, avatarUploading, avatarInputRef, onAvatarChange, admin }: DouEmperorPalaceProps) {
+    const [replay, setReplay] = useState(false);
+    const [options, setOptions] = useState(false);
+    const { effects } = useImperialMode();
     const capabilities = profile.capabilities;
     const modelUsage = profile.modelUsage || [];
 
@@ -96,11 +105,15 @@ export function DouEmperorPalace({ profile, avatarUrl, avatarUploading, avatarIn
                         <HeroMetric label="创作天数" value={profile.activeDays.toLocaleString()} suffix="天" />
                     </dl>
 
+                    <div className="dep-studio-actions">
                     <Link to="/image" className="dep-create-action">
                         <Sparkles className="size-4" aria-hidden="true" />
                         执笔 · 开天辟地
                         <ArrowUpRight className="size-4" aria-hidden="true" />
                     </Link>
+                    <button type="button" className="dep-replay" onClick={() => setReplay(true)}><RotateCcw size={15} />{effects === "silent" ? "静览登临" : "重温登临"}</button>
+                    <button type="button" className="dep-options" onClick={() => setOptions(true)} aria-label="帝临礼遇设置"><Settings2 size={17} /></button>
+                    </div>
                     </div>
                 </div>
 
@@ -111,6 +124,10 @@ export function DouEmperorPalace({ profile, avatarUrl, avatarUploading, avatarIn
                 </div>
             </section>
 
+            {replay && <Suspense fallback={null}><ImperialCeremony replay onClose={() => setReplay(false)} /></Suspense>}
+            <Modal open={options} onCancel={() => setOptions(false)} title="礼遇设置" footer={null} width={410} destroyOnHidden>
+                <ImperialModePreferences />
+            </Modal>
             <div className="dep-domain">
                 {profile.publicMessage ? (
                     <section className="dep-notice" aria-live="polite">
@@ -119,6 +136,7 @@ export function DouEmperorPalace({ profile, avatarUrl, avatarUploading, avatarIn
                     </section>
                 ) : null}
 
+                <WorkConstellation key={profile.userId} owner={profile.userId} />
                 <div className="dep-below-fold">
                     <RealmCollection realmId="realm-dou-emperor" />
                 </div>
@@ -139,7 +157,7 @@ export function DouEmperorPalace({ profile, avatarUrl, avatarUploading, avatarIn
                         </header>
                         <div className="sovereign-achievements">
                             <div className="sovereign-work-total"><span>今日创作</span><strong>{profile.usedToday.toLocaleString()}<small>次</small></strong><p>{profile.usedToday > 0 ? "今日落笔，已留新篇。" : "今日尚未落笔，随时可启新篇。"}</p></div>
-                            <p className="sovereign-record-note">作品可在藏卷阁中查看与整理；下方记录各模型的累计创作情况。</p>
+                            <p className="sovereign-record-note">可在藏卷阁查看作品，下方记录各模型的累计创作情况。</p>
                         </div>
                         <details className="sovereign-model-details">
                             <summary>模型使用明细 <span>{modelUsage.length} 个模型</span></summary>

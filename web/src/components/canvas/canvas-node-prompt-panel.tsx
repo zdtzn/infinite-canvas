@@ -15,7 +15,6 @@ import { CanvasVideoSettingsPopover } from "./canvas-video-settings-popover";
 import { CanvasTextSettingsPopover } from "./canvas-text-settings-popover";
 import { CanvasNodeType, type CanvasGenerationMode, type CanvasNodeData } from "@/types/canvas";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
-import { useImperialGenerationCue } from "@/features/cultivation/imperial-mode";
 
 export type CanvasNodeGenerationMode = CanvasGenerationMode;
 
@@ -43,7 +42,6 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
     const isEditingExistingContent = hasTextContent || hasImageContent;
     const [prompt, setPrompt] = useState(node.metadata?.composerContent ?? node.metadata?.prompt ?? "");
     const [expanded, setExpanded] = useState(false);
-    const imperialGenerationCue = useImperialGenerationCue();
 
     // Restore the selected node's prompt without erasing the current input when generation completes.
     useEffect(() => {
@@ -60,7 +58,6 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
     const submit = () => {
         const text = prompt.trim();
         if (!text || isRunning || issue) return;
-        imperialGenerationCue.trigger();
         onGenerate(node.id, mode, text);
     };
 
@@ -150,8 +147,6 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                                 <Square className="size-3.5 fill-current" />
                                 <span className="text-xs font-medium">停止</span>
                             </>
-                        ) : imperialGenerationCue.active ? (
-                            <span className="text-[10px] font-medium">演化中</span>
                         ) : (
                             <ArrowUp className="size-4" />
                         )}

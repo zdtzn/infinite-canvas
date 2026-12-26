@@ -227,8 +227,8 @@ export function CanvasToolbar({
                                 </span>
                             </Dropdown>
                             <div className="hidden items-center gap-1 @min-[640px]/canvas-toolbar:flex">
-                                {selectedCount === 2 ? (
-                                    <ToolbarButton id="tool-compare" label="比较选中版本" hovered={hovered} hoverStyle={hoverStyle} wrapRef={wrapRef} onTipX={setTipX} onHover={setHovered} onClick={onCompare}>
+                                {selectedCount <= 2 ? (
+                                    <ToolbarButton id="tool-compare" label={selectedCount === 2 ? "比较选中版本" : "比较图片版本"} hovered={hovered} hoverStyle={hoverStyle} wrapRef={wrapRef} onTipX={setTipX} onHover={setHovered} onClick={onCompare}>
                                         <Columns2 className="size-4.5" />
                                     </ToolbarButton>
                                 ) : null}
@@ -251,7 +251,7 @@ export function CanvasToolbar({
                                 { key: "undo", label: "撤销", icon: <Undo2 className="size-4" />, disabled: !canUndo, onClick: onUndo },
                                 { key: "redo", label: "重做", icon: <Redo2 className="size-4" />, disabled: !canRedo, onClick: onRedo },
                                 { key: "focus", label: "居中选中节点", icon: <LocateFixed className="size-4" />, disabled: !selectedCount, onClick: onFocusSelected },
-                                ...(selectedCount === 2 ? [{ key: "compare", label: "比较选中版本", icon: <Columns2 className="size-4" />, onClick: onCompare }] : []),
+                                { key: "compare", label: selectedCount === 2 ? "比较选中版本" : "比较图片版本", icon: <Columns2 className="size-4" />, onClick: onCompare },
                                 ...(selectedCount ? [{ key: "delete", label: "删除选中", icon: <Trash2 className="size-4" />, danger: true, onClick: onDelete }] : []),
                                 { key: "clear", label: "清空画布", icon: <Eraser className="size-4" />, danger: true, onClick: onClear },
                             ],

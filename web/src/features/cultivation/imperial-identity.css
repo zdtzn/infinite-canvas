@@ -110,3 +110,8 @@
     outline: 2px solid #dac395;
     outline-offset: 2px;
 }
+
+.emperor-identity { max-height: calc(100dvh - 100px); max-width: calc(100vw - 46px); overflow-y: auto; overscroll-behavior: contain; }
+.emperor-identity .imperial-intensity { padding: 12px 0; color:#e7cd93; }
+.emperor-identity .imperial-intensity p { margin:8px 0 0; color:#f3e5c8; font-size:12px; letter-spacing:normal; }
+.imperial-mode-preferences .imperial-intensity { margin-block: 14px; }

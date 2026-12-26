@@ -126,7 +126,12 @@ export function getAdminAntThemeConfig(dark: boolean): ThemeConfig {
             Pagination: { itemBg: color.surface, itemActiveBg: color.selected, itemActiveColor: color.primary },
             Drawer: { colorBgElevated: color.surface, footerPaddingBlock: 16, footerPaddingInline: 24 },
             Modal: { headerBg: color.surface, contentBg: color.surface, footerBg: color.surface, titleColor: color.text, titleFontSize: 18 },
-            Tag: { defaultBg: color.subtle, defaultColor: color.secondary },
+            Tag: {
+                defaultBg: color.subtle,
+                defaultColor: color.secondary,
+                // Ant's generated light backgrounds are too dark for the muted admin status colors.
+                ...(!dark && { colorSuccessBg: "#eff8f2", colorWarningBg: "#fff7e8", colorInfoBg: "#f1f4fa", colorErrorBg: "#fff3f2" }),
+            },
         },
     };
 }

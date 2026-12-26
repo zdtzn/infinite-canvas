@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
 import zhCN from "antd/locale/zh_CN";
 
 import { AuthGate } from "@/components/layout/auth-gate";
 import { AccountSessionController } from "@/components/layout/account-session-controller";
-import { imperialModeChangeEvent, ImperialModeProvider } from "@/features/cultivation/imperial-mode";
+import { ImperialModeProvider } from "@/features/cultivation/imperial-mode";
 import { getAntThemeConfig } from "@/lib/app-theme";
 import { lazyRoute } from "@/lib/lazy-route";
 import { PROMPT_LIBRARY_UPDATED_EVENT } from "@/lib/prompt-library-events";
@@ -28,20 +28,12 @@ const queryClient = new QueryClient({
 
 export function AppProviders({ children }: { children: ReactNode }) {
     const theme = useThemeStore((state) => state.theme);
-    const [imperialModeActive, setImperialModeActive] = useState(false);
-    const dark = theme === "dark" || imperialModeActive;
+    const dark = theme === "dark";
 
     useEffect(() => {
         const refresh = () => void queryClient.invalidateQueries({ queryKey: ["prompts"] });
         window.addEventListener(PROMPT_LIBRARY_UPDATED_EVENT, refresh);
         return () => window.removeEventListener(PROMPT_LIBRARY_UPDATED_EVENT, refresh);
-    }, []);
-
-    useEffect(() => {
-        const syncImperialMode = () => setImperialModeActive(document.documentElement.dataset.imperialMode === "true");
-        syncImperialMode();
-        window.addEventListener(imperialModeChangeEvent, syncImperialMode);
-        return () => window.removeEventListener(imperialModeChangeEvent, syncImperialMode);
     }, []);
 
     useEffect(() => {

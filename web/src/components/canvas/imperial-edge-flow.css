@@ -1,0 +1,33 @@
+:where(.ic-wire) {
+    --travel: 560ms;
+    --arrive: 765ms;
+}
+.ic-wire.is-daily {
+    --travel: 285ms;
+    --arrive: 335ms;
+}
+.ic-wire path {
+    animation: ic-stream var(--travel) ease-in-out both;
+    animation-delay: inherit;
+    filter: drop-shadow(0 0 3px #e5982c);
+}
+.ic-wire path:nth-child(2) {
+    --tail: .034;
+}
+.ic-wire circle {
+    animation: ic-arrive var(--arrive) ease-out both;
+    animation-delay: inherit;
+    filter: drop-shadow(0 0 7px #ffae37);
+}
+@keyframes ic-stream {
+    from { stroke-dashoffset: var(--tail, .22); opacity: 0; }
+    15%, 82% { opacity: 1; }
+    to { stroke-dashoffset: -1; opacity: 0; }
+}
+@keyframes ic-arrive {
+    0%, 45%, 100% { opacity: 0; }
+    64% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ic-wire { display: none; }
+}

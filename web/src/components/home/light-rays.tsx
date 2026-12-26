@@ -8,6 +8,7 @@ import "./light-rays.css";
 export type LightRaysOrigin = "top-center" | "top-left" | "top-right" | "right" | "left" | "bottom-center" | "bottom-right" | "bottom-left";
 
 export type LightRaysProps = {
+    still?: boolean;
     raysOrigin?: LightRaysOrigin;
     raysColor?: string;
     raysSpeed?: number;
@@ -170,6 +171,7 @@ export function getLightRayAnchor(origin: LightRaysOrigin, width: number, height
 }
 
 export function LightRays({
+    still = false,
     raysOrigin = "top-center",
     raysColor = "#ffffff",
     raysSpeed = 1,
@@ -193,7 +195,9 @@ export function LightRays({
     const smoothMouseRef = useRef({ x: 0.5, y: 0.5 });
     const [isVisible, setIsVisible] = useState(() => typeof IntersectionObserver === "undefined");
     const [isPageVisible, setIsPageVisible] = useState(() => typeof document === "undefined" || document.visibilityState !== "hidden");
-    const [reduceMotion, setReduceMotion] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const [prefersReducedMotion, setReduceMotion] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+    const reduceMotion = still || prefersReducedMotion;
 
     useEffect(() => {
         const container = containerRef.current;

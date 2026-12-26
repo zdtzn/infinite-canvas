@@ -655,7 +655,7 @@ html:not(.dark) .canvas-cinematic-wash {
 }
 
 @layer components {
-    html[data-imperial-mode="true"] {
+    .imperial-app-shell[data-imperial-mode="true"] {
         --background: #111817;
         --foreground: #eef1e9;
         --border: rgb(148 163 184 / 18%);
@@ -733,12 +733,12 @@ html:not(.dark) .canvas-cinematic-wash {
         background-size: 160% 100%;
     }
 
-    html[data-imperial-mode="true"] .app-logo-mark {
+    .imperial-app-shell[data-imperial-mode="true"] .app-logo-mark {
         background-image: linear-gradient(105deg, #d7bd7d 0%, #fff4d3 48%, #c8a75e 100%);
-        animation: imperial-logo-breathe 3.8s ease-in-out infinite;
+        animation: imperial-logo-breathe 3.8s ease-in-out 1;
     }
 
-    html[data-imperial-mode="true"] a:hover .app-logo-mark {
+    .imperial-app-shell[data-imperial-mode="true"] a:hover .app-logo-mark {
         filter: drop-shadow(0 0 8px rgb(230 201 126 / 32%));
     }
 
@@ -826,7 +826,7 @@ html:not(.dark) .canvas-cinematic-wash {
         border: 1px solid rgb(229 197 119 / 68%);
         border-radius: inherit;
         content: "";
-        animation: imperial-avatar-breathe 3.8s ease-in-out infinite;
+        animation: imperial-avatar-breathe 3.8s ease-in-out 1;
     }
 
     .imperial-mode-preferences {
@@ -864,17 +864,17 @@ html:not(.dark) .canvas-cinematic-wash {
         border-bottom: 1px solid var(--border);
     }
 
-    html[data-imperial-mode="true"] .imperial-generate-button.ant-btn-primary:not(.ant-btn-dangerous) {
+    .imperial-app-shell[data-imperial-mode="true"] .imperial-generate-button.ant-btn-primary:not(.ant-btn-dangerous) {
         position: relative;
         overflow: hidden;
     }
 
-    html[data-imperial-mode="true"] .imperial-generate-button.ant-btn-primary:not(.ant-btn-dangerous):hover:not(:disabled) {
+    .imperial-app-shell[data-imperial-mode="true"] .imperial-generate-button.ant-btn-primary:not(.ant-btn-dangerous):hover:not(:disabled) {
         border-color: #d7b96e;
         box-shadow: 0 8px 22px rgb(189 151 69 / 20%);
     }
 
-    html[data-imperial-mode="true"] .imperial-generate-button.ant-btn-primary:not(.ant-btn-dangerous)::after {
+    .imperial-app-shell[data-imperial-mode="true"] .imperial-generate-button.ant-btn-primary:not(.ant-btn-dangerous)::after {
         position: absolute;
         inset: 0;
         pointer-events: none;
@@ -884,7 +884,7 @@ html:not(.dark) .canvas-cinematic-wash {
         transform: translateX(-115%);
     }
 
-    html[data-imperial-mode="true"] .imperial-generate-button.ant-btn-primary:not(.ant-btn-dangerous):active::after {
+    .imperial-app-shell[data-imperial-mode="true"] .imperial-generate-button.ant-btn-primary:not(.ant-btn-dangerous):active::after {
         animation: imperial-button-sweep 260ms ease-out;
     }
 
@@ -925,7 +925,7 @@ html:not(.dark) .canvas-cinematic-wash {
         line-height: 1.1rem;
     }
 
-    html[data-imperial-mode="true"] .imperial-route-loading {
+    .imperial-app-shell[data-imperial-mode="true"] .imperial-route-loading {
         color: rgb(227 205 152 / 78%);
     }
 
@@ -1319,7 +1319,7 @@ html:not(.dark) .canvas-cinematic-wash {
     }
 
     @media (prefers-reduced-motion: reduce) {
-        html[data-imperial-mode="true"] .app-logo-mark,
+        .imperial-app-shell[data-imperial-mode="true"] .app-logo-mark,
         .cultivation-hero.is-imperial::after,
         .cultivation-hero.is-imperial .cultivation-hero-art,
         .cultivation-hero-avatar.is-imperial,
@@ -1327,7 +1327,7 @@ html:not(.dark) .canvas-cinematic-wash {
         .imperial-breakthrough::after,
         .imperial-welcome-surface::after,
         .imperial-welcome-particle,
-        html[data-imperial-mode="true"] .imperial-generate-button.ant-btn-primary:not(.ant-btn-dangerous):active::after {
+        .imperial-app-shell[data-imperial-mode="true"] .imperial-generate-button.ant-btn-primary:not(.ant-btn-dangerous):active::after {
             animation: none;
         }
 
@@ -2028,7 +2028,7 @@ html:not(.dark) .canvas-cinematic-wash {
     --fg-muted: #8a8a96;
 }
 
-html[data-imperial-mode="true"] {
+.imperial-app-shell[data-imperial-mode="true"] {
     --realm-gold: #e6cc91;
     --realm-gold-strong: #f3dfad;
     --fg-secondary: #c3cede;
@@ -2037,7 +2037,7 @@ html[data-imperial-mode="true"] {
 
 @layer components {
     /* 首页 · 斗帝金印章(红印章的金态,仅帝临模式生效) */
-    html[data-imperial-mode="true"] .shj-seal-lg.is-imperial {
+    .imperial-app-shell[data-imperial-mode="true"] .shj-seal-lg.is-imperial {
         border-color: rgb(230 204 145 / 55%);
         color: #f3dfad;
         background: rgb(230 204 145 / 7%);
@@ -2322,4 +2322,9 @@ html[data-imperial-mode="true"] {
         }
 
     }
+}
+
+[data-imperial-effects="silent"] :is(.imperial-avatar-menu-trigger.is-active::before, .app-logo-mark, .imperial-realm-scene, .imperial-realm-seal, .dep-hero-art, .dep-star-field, .dep-imperial-crest::after, .dep-law-orbit),
+[data-imperial-effects="daily"] :is(.imperial-realm-scene, .imperial-realm-seal, .dep-hero-art, .dep-star-field, .dep-imperial-crest::after, .dep-law-orbit) {
+    animation: none !important;
 }
