@@ -9,12 +9,12 @@ import { useUnreadAnnouncements } from "@/hooks/use-unread-announcements";
 import { markAnnouncementRead } from "@/services/server-api";
 import { useUserStore } from "@/stores/use-user-store";
 
-export function AnnouncementAutoPrompt() {
+export function AnnouncementAutoPrompt({ paused }: { paused: boolean }) {
     const userId = useUserStore((state) => state.user?.id);
-    return PUBLIC_MODE && userId ? <AnnouncementPromptSession key={userId} userId={userId} /> : null;
+    return PUBLIC_MODE && userId ? <AnnouncementPromptSession key={userId} userId={userId} paused={paused} /> : null;
 }
 
-export function AnnouncementPromptSession({ userId }: { userId: string }) {
+export function AnnouncementPromptSession({ userId, paused }: { userId: string; paused: boolean }) {
     const { token } = theme.useToken();
     const queryClient = useQueryClient();
     const query = useUnreadAnnouncements(userId);
@@ -60,7 +60,7 @@ export function AnnouncementPromptSession({ userId }: { userId: string }) {
     return (
         <Modal
             className="announcement-center-modal announcement-auto-modal"
-            open={Boolean(item && !hidden.has(itemKey))}
+            open={Boolean(!paused && item && !hidden.has(itemKey))}
             title="仙尊告示"
             width={560}
             centered

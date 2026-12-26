@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useCopyText } from "@/hooks/use-copy-text";
 import { friendlyErrorMessage } from "@/lib/friendly-error";
-import { diagnoseGeneration, fetchAdminCultivationUsers, type CultivationProfile } from "@/services/server-api";
+import { diagnoseGeneration, fetchAdminCultivationUser, type CultivationProfile } from "@/services/server-api";
 import { useUserStore } from "@/stores/use-user-store";
 import { compensableAmount, supportNumber, type GenerationDiagnosis } from "../../../../../../shared/image-diagnostics";
 import { ImageBalanceModal } from "./image-balance-modal";
@@ -25,7 +25,7 @@ function nextAction(row: GenerationDiagnosis) {
     return "缺少完整的处理记录，请结合用户主动提供的预检摘要核对。";
 }
 
-export function JobDiagnosis({ jobId }: { jobId?: string }) {
+export function JobDiagnosis({ jobId, userId }: { jobId?: string; userId?: string }) {
     const admin = useUserStore((state) => state.user?.id);
     const [query, setQuery] = useState(jobId || "");
     const [data, setData] = useState<GenerationDiagnosis>();
@@ -41,7 +41,7 @@ export function JobDiagnosis({ jobId }: { jobId?: string }) {
         setError("");
         setPending(false);
         return () => { request.current++; };
-    }, [admin, jobId]);
+    }, [admin, jobId, userId]);
     const close = () => {
         request.current++;
         setData(undefined);
@@ -58,12 +58,14 @@ export function JobDiagnosis({ jobId }: { jobId?: string }) {
         try {
             const row = await diagnoseGeneration(value.trim(), admin);
             if (!current()) return;
+            if (userId && row.userId !== userId) {
+                setError("该编号不属于当前用户。请核对编号，或清除用户筛选后查单。");
+                return;
+            }
             setData(row);
             if (forCredit && compensableAmount(row)) {
-                const users = await fetchAdminCultivationUsers(1, 20, row.userId);
+                const user = await fetchAdminCultivationUser(row.userId);
                 if (!current()) return;
-                const user = users.items.find((item) => item.userId === row.userId);
-                if (!user) throw new Error("未找到原任务用户，请重新查询");
                 setTarget(user);
             }
         } catch (failure) {
@@ -75,13 +77,13 @@ export function JobDiagnosis({ jobId }: { jobId?: string }) {
     const trace = data?.outcome?.dispatch;
     return <>
         {jobId ? <Button className="mt-4" loading={pending} onClick={() => void lookup(jobId)}>核对这笔任务</Button> :
-            <form className="mb-4 flex max-w-lg items-center gap-2" onSubmit={(event) => { event.preventDefault(); void lookup(query); }}>
+            <form className="admin-lookup flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); void lookup(query); }}>
                 <Input allowClear disabled={pending} aria-label="支持编号或完整任务编号" maxLength={128} placeholder="支持编号或完整任务编号" value={query}
                     onChange={(event) => { setError(""); setQuery(event.target.value); }} />
                 <Button type="primary" htmlType="submit" loading={pending} disabled={!query.trim()}>查单</Button>
             </form>}
         {error && !data && <p className="mb-3 text-sm" role="alert">{error}</p>}
-        <Drawer title="任务核对" open={Boolean(data)} onClose={close} width={550} rootClassName="cultivation-admin-overlay cultivation-admin-drawer" destroyOnHidden>
+        <Drawer title="任务核对" open={Boolean(data)} onClose={close} size={550} rootClassName="cultivation-admin-overlay cultivation-admin-drawer" destroyOnHidden>
             {data && <div className="space-y-5 break-words text-sm leading-6">
                 <section>
                     <div className="flex flex-wrap items-center gap-2">

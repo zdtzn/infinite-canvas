@@ -1318,6 +1318,205 @@ describe("admin image balance adjustments and user filters", () => {
     }
   });
 
+  test("operator cannot grant a different stage or allowance if rules change while a user preview is open", () => {
+    const { store, service } = setup();
+    try {
+      service.ensureUser("user", false);
+      const first = service.getConfiguration().realms[0];
+      const stage = first.stages[0];
+      const preview = {
+        xpDelta: stage.requiredXp,
+        expected: { currentXp: 0, stageId: stage.id },
+        expectedResult: { stageId: first.stages[1].id, currentXp: 0 },
+      };
+      service.updateStage("admin", stage.id, { requiredXp: stage.requiredXp - 1 }, "先改升级门槛");
+      const before = service.getProfile("user");
+      expect(() => service.updateUser("admin", "user", preview, "已过期的预览")).toThrow("预览");
+      expect(service.getProfile("user")).toEqual(before);
+      expect(service.listLedger("user").total).toBe(0);
+      expect(service.listBreakthroughs("user").total).toBe(0);
+      expect(service.listAuditLogs(1, 20, "user").total).toBe(0);
+      service.updateUser("admin", "user", { dailyLimitOverride: 6 }, "先设置单独额度");
+      service.updateRealm("admin", first.id, { dailyLimit: 17 }, "其他管理员已改额度");
+      expect(() => service.updateUser("admin", "user", {
+        dailyLimitOverride: null, expectedResult: { proxyDailyLimit: first.dailyLimit },
+      }, "旧继承预览")).toThrow("预览");
+      expect(service.getProfile("user").proxyQuota.dailyLimitOverride).toBe(6);
+      const after = service.updateUser("admin", "user", {
+        ...preview, expectedResult: { ...preview.expectedResult, currentXp: 1 },
+      }, "已核对新门槛");
+      expect(after.currentXp).toBe(1);
+      expect(service.listLedger("user").total).toBe(1);
+    } finally { store.close(); }
+  });
+
+  test("operator previews detect concurrent changes only on the fields being replaced", () => {
+    const { store, service } = setup();
+    try {
+      const { realms: [realm], capabilities: [cap], rewards } = service.getConfiguration();
+      const stage = realm.stages[0];
+      service.updateRealm("admin", realm.id, { dailyLimit: 27 }, "先调整额度");
+      const config = service.updateRealm("admin", realm.id, { maxConcurrency: 3, expected: { maxConcurrency: realm.maxConcurrency } }, "另改并发");
+      expect(config.realms[0]).toMatchObject({ dailyLimit: 27, maxConcurrency: 3 });
+      expect(() => service.updateRealm("admin", realm.id, { dailyLimit: 20, expected: { dailyLimit: realm.dailyLimit } }, "旧额度")).toThrow("已变化");
+      service.updateStage("admin", stage.id, { requiredXp: 75 }, "新门槛");
+      expect(() => service.updateStage("admin", stage.id, { requiredXp: 88, expected: { requiredXp: stage.requiredXp } }, "旧门槛")).toThrow("已变化");
+      service.updateRewards("admin", { "xp.standard": 32 }, "新奖励");
+      expect(() => service.updateRewards("admin", { "xp.standard": 12, "xp.hd": 5 }, "旧奖励", { "xp.standard": rewards["xp.standard"] })).toThrow("已变化");
+      service.updateCapability("admin", cap.key, { active: !cap.active }, "新状态");
+      expect(() => service.updateCapability("admin", cap.key, { active: !cap.active, expected: { active: cap.active } }, "旧状态")).toThrow("已变化");
+      expect(service.getConfiguration().rewards).toEqual({ ...rewards, "xp.standard": 32 });
+      expect(service.listAuditLogs().total).toBe(5);
+    } finally { store.close(); }
+  });
+
+  test("operator rejects an invalid capability list before it can silently remove existing capabilities", () => {
+    const { store, service } = setup();
+    try {
+      const config = service.getConfiguration();
+      const stage = config.realms[0].stages[0];
+      for (const keys of ["model.flux", ["unrecognized"], ["model.gemini", null], [null], null])
+        expect(() => service.updateStage("admin", stage.id, { capabilities: keys as never, requiredXp: 90 }, "配置校验")).toThrow();
+      expect(() => service.updateStage("admin", stage.id, {
+        expectedCapabilities: stage.capabilities,
+        capabilities: ["model.gemini", "unknown.capability"],
+      }, "过期的能力选项")).toThrow("无效");
+      expect(() => service.updateStage("admin", stage.id, { active: "false" as never }, "无效开关")).toThrow();
+      expect(() => service.updateRealm("admin", config.realms[0].id, { name: "   " }, "空白名称")).toThrow();
+      expect(service.getConfiguration()).toEqual(config);
+      expect(service.listAuditLogs().total).toBe(0);
+    } finally { store.close(); }
+  });
+
+  test("operator stage assignments change only one capability and roll back on stale stages or unavailable audit", () => {
+    const { store, service } = setup();
+    try {
+      service.ensureUser("user", false);
+      const [one, two, three] = service.getConfiguration().realms[0].stages;
+      const key = "generation.references";
+      const edit = (stages: Record<string, boolean>) => service.updateCapability("admin", key, { stages }, "测试分配");
+      const updated = edit({ [one.id]: false, [two.id]: false });
+      expect(updated.realms[0].stages[0].capabilities).toEqual(one.capabilities.filter((item) => item !== key));
+      expect(updated.realms[0].stages[1].capabilities).not.toContain(key);
+      expect(updated.realms[0].stages[2].capabilities).toEqual(three.capabilities);
+      expect(service.getProfile("user").capabilities).not.toContain(key);
+      expect(() => edit({ [one.id]: true, [two.id]: false })).toThrow("已变化");
+      expect(() => edit({ [one.id]: true, bogus: true })).toThrow("阶段");
+      expect(() => service.updateStage("admin", one.id, { capabilities: one.capabilities, expectedCapabilities: one.capabilities }, "旧的表单")).toThrow("已变化");
+      expect(service.listAuditLogs().total).toBe(1);
+      expect(service.getProfile("user").capabilities).not.toContain(key);
+      service.updateCapability("admin", key, { active: false }, "暂时关闭");
+      edit({ [one.id]: true });
+      expect(service.getProfile("user").capabilities).not.toContain(key);
+      store.raw!.exec("CREATE TRIGGER refuse_audit BEFORE INSERT ON admin_audit_logs BEGIN SELECT RAISE(ABORT, 'refused'); END");
+      expect(() => service.updateCapability("admin", key, { active: true }, "重新启用")).toThrow("refused");
+      expect(() => edit({ [one.id]: false })).toThrow("refused");
+      expect(service.getConfiguration().realms[0].stages[0].capabilities).toContain(key);
+      expect(service.getProfile("user").capabilities).not.toContain(key);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("operator cannot accidentally clear a threshold or turn an empty reward into zero", () => {
+    const { store, service } = setup();
+    try {
+      const config = service.getConfiguration();
+      const first = config.realms[0];
+      expect(() => service.updateStage("admin", first.stages[0].id, { requiredXp: null as never }, "清空")).toThrow();
+      expect(() => service.updateRewards("admin", { "xp.hd": null as never }, "清空")).toThrow();
+      expect(() => service.updateRealm("admin", first.id, { maxConcurrency: 1.5 }, "小数")).toThrow();
+      expect(service.getConfiguration()).toEqual(config);
+      expect(service.updateRewards("admin", { "xp.hd": 0 }, "明确设零").rewards["xp.hd"]).toBe(0);
+      expect(service.updateRealm("admin", first.id, { dailyLimit: null }, "明确不限").realms[0].dailyLimit).toBeNull();
+    } finally {
+      store.close();
+    }
+  });
+
+  test("operator refuses stale XP and quota edits, invalid or cleared values, while accepting an unrelated note", () => {
+    const { store, service } = setup();
+    try {
+      service.ensureUser("user", false);
+      const profile = service.getProfile("user");
+      const edit = { xpDelta: 22, expected: { currentXp: 0, stageId: profile.stageId } };
+      service.updateUser("admin", "user", edit, "活动");
+      expect(() => service.updateUser("admin", "user", edit, "响应丢失后重试")).toThrow("已变化");
+      for (const patch of [{ currentXp: null }, { dailyLimitOverride: 0.3 }, { xpDelta: "3" }, { status: "NO" }, { unlimited: "false" }]) {
+        expect(() => service.updateUser("admin", "user", patch as never, "无效")).toThrow();
+      }
+      expect(service.getProfile("user").currentXp).toBe(22);
+      const quota = { dailyLimitOverride: 3, expected: { unlimited: false, dailyLimitOverride: null } };
+      service.updateUser("admin", "user", { unlimited: true }, "设置不限");
+      expect(() => service.updateUser("admin", "user", quota, "已过期")).toThrow("已变化");
+      expect(service.updateUser("admin", "user", { internalNote: "新备注", expected: { internalNote: "" } }, "独立修改")).toMatchObject({ currentXp: 22, internalNote: "新备注" });
+      expect(service.listLedger("user").total).toBe(1);
+      expect(service.listAuditLogs(1, 50, "user").total).toBe(3);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("operator lookup prioritizes exact UID and applies account and realm filters before paging", () => {
+    const { store, service } = setup();
+    try {
+      service.ensureUser("user", false);
+      service.ensureUser("admin", true);
+      const realmId = service.getProfile("user").realmId;
+      for (let i = 0; i < 23; i++) {
+        const id = "user-copy-" + i;
+        store.raw!.query("INSERT INTO users(user_id, display_name, created_at) VALUES (?, 'user', 10)").run(id);
+        service.ensureUser(id, false);
+      }
+      expect(service.listUsers(1, 1, " user ")).toMatchObject({ total: 24, items: [{ userId: "user", isAdmin: false }] });
+      service.updateUser("admin", "user", { status: "DISABLED" }, "暂停");
+      expect(service.listUsers(1, 10, "", { status: "DISABLED", realmId })).toMatchObject({ total: 1, items: [{ userId: "user" }] });
+      expect(service.listUsers(1, 1, "user", { status: "NORMAL", realmId })).toMatchObject({ total: 23, items: [{ userId: "user-copy-0" }] });
+      expect(service.listUsers(1, 1, "admin", { realmId }).total).toBe(0);
+      expect(service.listUsers(1, 1, "", { userId: "admin" })).toMatchObject({ total: 1, items: [{ userId: "admin", isAdmin: true }] });
+      expect(service.listUsers(1, 20, "", { userId: "missing" }).total).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("operator can trace a reservation, partial return and grant without mixing accounts", () => {
+    const { store, service } = setup();
+    try {
+      service.ensureUser("user", false);
+      service.ensureUser("admin", true);
+      service.grantRegistrationImages("user");
+      service.grantRegistrationImages("admin");
+      const input = { userId: "user", channelId: "channel", model: "m_1%", count: 2, referenceCount: 0, hasMask: false, activeJobs: 0, allowPaidImages: true };
+      service.reserveGeneration({ ...input, jobId: "job-test01" });
+      service.settleGeneration({ jobId: "job-test01", successCount: 1, failCount: 1, durationMs: 10 });
+      service.reserveGeneration({ ...input, model: "other", jobId: "job-test02" });
+      service.refundGeneration("job-test02", "失败");
+      service.reserveGeneration({ ...input, model: "m_1%-pro", jobId: "job-test03" });
+      service.setImageBalance("admin", "user", { adjustmentId: randomUUID(), expectedImageBalance: 3, imageBalance: 7, reason: "活动" });
+      expect(service.listGenerationUsage("user", 1, 1, { result: "issues" })).toMatchObject({ total: 2, items: [{ job_id: "job-test02" }] });
+      expect(service.listGenerationUsage("user", 1, 20, { result: "settled", keyword: "_1%" })).toMatchObject({ total: 1, items: [{ job_id: "job-test01", refunded_count: 1 }] });
+      expect(service.listGenerationUsage("user", 1, 20, { keyword: "%" }).total).toBe(2);
+      expect(service.listGenerationUsage("user", 1, 20, { keyword: "m_1%" }).total).toBe(2);
+      expect(service.listGenerationUsage("user", 1, 1, { model: "m_1%" })).toMatchObject({ total: 1, items: [{ job_id: "job-test01" }] });
+      expect(service.listGenerationUsage("user", 1, 20, { result: "issues", model: "m_1%-pro" }).total).toBe(0);
+      expect(service.listGenerationUsage("user", 1, 20, { result: "reserved" })).toMatchObject({ total: 1, items: [{ job_id: "job-test03" }] });
+      expect(service.listGenerationUsage("admin", 1, 20, { keyword: "m" }).total).toBe(0);
+      expect(service.listWalletLedger("user", 1, 2)).toMatchObject({ total: 7, items: [
+        { display_name: "User", kind: "admin_grant", operator_name: "Admin", delta: 4, balance_after: 7, reason: "活动" },
+        { kind: "reserve", delta: -2, balance_after: 3, job_id: "job-test03" },
+      ] });
+      expect(service.listWalletLedger("user", 2, 1, { result: "refund" })).toMatchObject({ total: 2, items: [{ delta: 1, job_id: "job-test01" }] });
+      expect(service.listWalletLedger(null, 1, 20, { result: "registration_grant" }).total).toBe(2);
+      expect(service.listWalletLedger("missing").total).toBe(0);
+      expect(service.listWalletLedger("user", 1, 20, { days: 7 }).total).toBe(7);
+      store.raw!.exec("UPDATE wallet_ledger SET created_at = 1 WHERE kind = 'admin_grant'");
+      expect(service.listWalletLedger("user", 1, 20, { days: 7 }).total).toBe(6);
+    } finally {
+      store.close();
+    }
+  });
+
   test("searches literal nickname or UID substrings with matching pagination totals", () => {
     const { store, service } = setup();
     try {

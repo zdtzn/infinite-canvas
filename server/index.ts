@@ -279,7 +279,7 @@ const previousEncryptionSecrets = [
         .filter(Boolean),
     ...(configuredEncryptionSecret ? [state.auth.sessionSecret] : []),
 ].filter((value, index, values) => value !== encryptionSecret && values.indexOf(value) === index);
-const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+const rateBuckets = new Map<string, { count: number; writes: number; resetAt: number }>();
 const activeMediaProxyRequests = new Map<string, number>();
 const activeMediaProxyUsageIds = new Set<string>();
 const activeChatRequestsByUser = new Map<string, number>();
@@ -471,7 +471,9 @@ async function route(request: Request, requestId: string) {
     if (url.pathname.startsWith("/api/")) {
         enforceSameOrigin(request);
         const session = requireSession(request);
-        enforceRateLimit(`${session.userId}:${clientIp(request)}`, request.method === "GET" ? 240 : 90);
+        const rateKey = `${session.userId}:${clientIp(request)}`;
+        if (request.method === "GET") enforceRateLimit(rateKey, 240);
+        else enforceRateLimit(rateKey, 240, 90);
         if (url.pathname === "/api/performance" && request.method === "POST") {
             if (!performanceRateLimiter.accept(session.userId)) throw new HttpError(429, "请求过于频繁，请稍后再试");
             const samples = parsePerformanceSamples(await readRequestBytes(request, PERFORMANCE_BODY_BYTES, "请求内容过大"));
@@ -541,12 +543,9 @@ async function route(request: Request, requestId: string) {
         const capabilityMatch = url.pathname.match(/^\/api\/admin\/cultivation\/capabilities\/([^/]+)$/);
         if (capabilityMatch && request.method === "PATCH") return adminUpdateCapability(request, session, capabilityMatch[1]);
         if (url.pathname === "/api/admin/cultivation/rewards" && request.method === "PATCH") return adminUpdateRewards(request, session);
-        if (url.pathname === "/api/admin/cultivation/ledger" && request.method === "GET") return adminCultivationLedger(url, session);
         if (url.pathname === "/api/admin/cultivation/usage/diagnose" && request.method === "POST") return adminDiagnoseGeneration(request, session);
-        if (url.pathname === "/api/admin/cultivation/usage" && request.method === "GET") return adminCultivationUsage(url, session);
-        if (url.pathname === "/api/admin/cultivation/audit-logs" && request.method === "GET") return adminCultivationAuditLogs(url, session);
-        if (url.pathname === "/api/admin/cultivation/login-logs" && request.method === "GET") return adminCultivationLoginLogs(url, session);
-        if (url.pathname === "/api/admin/cultivation/breakthroughs" && request.method === "GET") return adminCultivationBreakthroughs(url, session);
+        const recordMatch = url.pathname.match(/^\/api\/admin\/cultivation\/(usage|wallet|ledger|audit-logs|login-logs|breakthroughs)$/);
+        if (recordMatch && request.method === "GET") return adminCultivationRecords(url, session, recordMatch[1]);
         if (url.pathname === "/api/channels" && request.method === "GET") return listChannels(session);
         if (url.pathname === "/api/model-defaults" && request.method === "GET") return modelDefaults();
         if (url.pathname === "/api/admin/model-defaults/image" && request.method === "PUT") return updateImageModelDefault(request, session);
@@ -1135,7 +1134,11 @@ function markCultivationBreakthroughSeen(session: SessionPayload, breakthroughId
 function adminCultivationUsers(url: URL, session: SessionPayload) {
     requireAdmin(session);
     const { page, pageSize } = readPagination(url);
-    const result = requireCultivation().listUsers(page, pageSize, url.searchParams.get("search") || "");
+    const result = requireCultivation().listUsers(page, pageSize, url.searchParams.get("search") || "", {
+        status: url.searchParams.get("status") || "",
+        realmId: url.searchParams.get("realmId") || "",
+        userId: url.searchParams.get("userId") || "",
+    });
     return json({
         ...result,
         items: result.items.map((item) => ({
@@ -1200,15 +1203,10 @@ async function adminUpdateRewards(request: Request, session: SessionPayload) {
     requireAdmin(session);
     const body = await readJson<{
         rewards?: Record<string, number>;
+        expected?: Record<string, number>;
         reason?: string;
     }>(request);
-    return json(requireCultivation().updateRewards(session.userId, body.rewards || {}, String(body.reason || "")));
-}
-
-function adminCultivationLedger(url: URL, session: SessionPayload) {
-    requireAdmin(session);
-    const { page, pageSize } = readPagination(url);
-    return json(requireCultivation().listLedger(url.searchParams.get("userId"), page, pageSize));
+    return json(requireCultivation().updateRewards(session.userId, body.rewards || {}, String(body.reason || ""), body.expected));
 }
 
 async function adminDiagnoseGeneration(request: Request, session: SessionPayload) {
@@ -1220,29 +1218,30 @@ async function adminDiagnoseGeneration(request: Request, session: SessionPayload
     return json(row, 200, { "Cache-Control": "private, no-store" });
 }
 
-function adminCultivationUsage(url: URL, session: SessionPayload) {
+function adminCultivationRecords(url: URL, session: SessionPayload, kind: string) {
     requireAdmin(session);
     const { page, pageSize } = readPagination(url);
-    return json(requireCultivation().listGenerationUsage(url.searchParams.get("userId"), page, pageSize));
-}
-
-function adminCultivationAuditLogs(url: URL, session: SessionPayload) {
-    requireAdmin(session);
-    const { page, pageSize } = readPagination(url);
-    const logs = requireCultivation().listAuditLogs(page, pageSize, url.searchParams.get("userId"));
-    return json({ ...logs, items: logs.items.map(auditSummary) });
-}
-
-function adminCultivationLoginLogs(url: URL, session: SessionPayload) {
-    requireAdmin(session);
-    const { page, pageSize } = readPagination(url);
-    return json(requireCultivation().listLoginLogs(page, pageSize, url.searchParams.get("userId")));
-}
-
-function adminCultivationBreakthroughs(url: URL, session: SessionPayload) {
-    requireAdmin(session);
-    const { page, pageSize } = readPagination(url);
-    return json(requireCultivation().listBreakthroughs(url.searchParams.get("userId"), page, pageSize));
+    const service = requireCultivation();
+    const user = url.searchParams.get("userId");
+    const filters = {
+        days: Number(url.searchParams.get("days")),
+        result: url.searchParams.get("result") || "",
+        keyword: url.searchParams.get("keyword")?.slice(0, 128),
+        model: url.searchParams.get("model") || undefined,
+    };
+    const headers = { "Cache-Control": "private, no-store" };
+    switch (kind) {
+        case "usage": return json(service.listGenerationUsage(user, page, pageSize, filters), 200, headers);
+        case "wallet": return json(service.listWalletLedger(user, page, pageSize, filters), 200, headers);
+        case "ledger": return json(service.listLedger(user, page, pageSize, filters), 200, headers);
+        case "breakthroughs": return json(service.listBreakthroughs(user, page, pageSize, filters), 200, headers);
+        case "login-logs": return json(service.listLoginLogs(page, pageSize, user, filters), 200, headers);
+        case "audit-logs": {
+            const logs = service.listAuditLogs(page, pageSize, user, filters);
+            return json({ ...logs, items: logs.items.map(auditSummary) }, 200, headers);
+        }
+        default: throw new HttpError(404, "记录类型不存在");
+    }
 }
 
 function requireCultivation() {
@@ -4971,7 +4970,7 @@ function enforceSameOrigin(request: Request) {
     if (!isSameApplicationOrigin(request.url, origin, PUBLIC_BASE_URL)) throw new HttpError(403, "跨站请求已拒绝");
 }
 
-function enforceRateLimit(key: string, limit: number) {
+function enforceRateLimit(key: string, limit: number, writeLimit?: number) {
     const now = Date.now();
     if (now >= nextRateBucketSweepAt || rateBuckets.size >= RATE_BUCKET_LIMIT) {
         for (const [bucketKey, value] of rateBuckets) {
@@ -4979,13 +4978,17 @@ function enforceRateLimit(key: string, limit: number) {
         }
         nextRateBucketSweepAt = now + 60_000;
     }
-    const bucket = rateBuckets.get(key);
+    // Reads and writes share a single total ceiling and reset time. Only a
+    // mutation spends the additional write allowance in that same window.
+    let bucket = rateBuckets.get(key);
     if (!bucket || bucket.resetAt <= now) {
-        rateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
-        return;
+        bucket = { count: 0, writes: 0, resetAt: now + 60_000 };
+        rateBuckets.set(key, bucket);
     }
     bucket.count += 1;
-    if (bucket.count > limit) throw new HttpError(429, "请求过于频繁，请稍后再试");
+    if (writeLimit !== undefined) bucket.writes += 1;
+    if (bucket.count > limit || (writeLimit !== undefined && bucket.writes > writeLimit))
+        throw new HttpError(429, "请求过于频繁，请稍后再试");
 }
 
 async function readRequestBytes(request: Request, maxBytes: number, message: string) {

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Drawer, Empty, Form, Input, Result, Segmented, Select, Switch, Table, Tag, Tooltip } from "antd";
-import type { ColumnsType } from "antd/es/table";
+import { App, Button, Drawer, Empty, Form, Input, Result, Segmented, Select, Switch, Spin, Tag, Tooltip } from "antd";
+import { AdminSearch, PageBar } from "./components/admin-tools";
 import { Archive, Bell, Edit3, Plus, RefreshCw, Monitor, Smartphone } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useBeforeUnload, useBlocker } from "react-router-dom";
@@ -34,7 +34,9 @@ export function AnnouncementAdminPanel() {
     const values = Form.useWatch([], { form, preserve: true }) as Partial<AnnouncementFormValues> | undefined;
     const [page, setPage] = useState(1);
     const [search, setSearch] = useState("");
-    const [searchDraft, setSearchDraft] = useState("");
+    const [typing, setTyping] = useState(false);
+    const panel = useRef<HTMLElement>(null);
+    const preview = useRef<HTMLElement>(null);
     const [type, setType] = useState<AnnouncementType | "">("");
     const [status, setStatus] = useState<AnnouncementStatus | "">("");
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -67,7 +69,11 @@ export function AnnouncementAdminPanel() {
         onError: (error) => message.error(error instanceof Error ? error.message : "公告归档失败"),
     });
 
-    useEffect(() => setPage(1), [search, type, status]);
+    const changePage = (next: number) => {
+        setPage(next);
+        const scroll = panel.current?.closest(".cultivation-admin-content");
+        if (scroll) scroll.scrollTop = 0;
+    };
 
     const formStatusOptions = editing?.status === "archived" ? statusOptions.map((option) => (option.value === "archived" ? { ...option, disabled: true } : option)) : statusOptions.filter((option) => option.value !== "archived");
     const hasUnsavedChanges = () => drawerOpen && announcementFormSnapshot(form.getFieldsValue(true)) !== openingSnapshot.current;
@@ -168,67 +174,20 @@ export function AnnouncementAdminPanel() {
         }
     };
 
-    const columns: ColumnsType<SystemAnnouncement> = [
-        {
-            title: "公告",
-            key: "announcement",
-            width: 330,
-            render: (_value, item) => (
-                <div className="announcement-admin-title-cell">
-                    <div>
-                        <strong>{item.title}</strong>
-                        {item.pinned ? <Tag color="gold">置顶</Tag> : null}
-                    </div>
-                    <span>{item.summary || item.content.slice(0, 90)}</span>
-                </div>
-            ),
-        },
-        { title: "类型", dataIndex: "type", key: "type", width: 110, render: (value: AnnouncementType) => <AnnouncementTypeTag type={value} /> },
-        { title: "状态", dataIndex: "status", key: "status", width: 100, render: (value: AnnouncementStatus) => <AnnouncementStatusTag status={value} /> },
-        { title: "发布人", dataIndex: "authorName", key: "authorName", width: 120, ellipsis: true },
-        { title: "时间", key: "time", width: 185, render: (_value, item) => <div><div className="text-xs text-muted-foreground">{item.publishedAt ? "发布于" : "更新于"}</div><time dateTime={new Date(item.publishedAt || item.updatedAt).toISOString()}>{formatTimestamp(item.publishedAt || item.updatedAt)}</time></div> },
-        {
-            title: "操作",
-            key: "actions",
-            width: 200,
-            fixed: "right",
-            render: (_value, item) => (
-                <div className="announcement-admin-actions">
-                    <Tooltip title="编辑公告">
-                        <Button type="text" style={{ minHeight: 44 }} icon={<Edit3 className="size-4" />} aria-label={`编辑 ${item.title}`} onClick={() => openEdit(item)}>编辑</Button>
-                    </Tooltip>
-                    {item.status !== "archived" ? (
-                        <Tooltip title="归档公告">
-                            <Button
-                                type="text"
-                                style={{ minHeight: 44 }}
-                                danger
-                                icon={<Archive className="size-4" />}
-                                loading={archiveMutation.isPending && archiveMutation.variables === item.id}
-                                disabled={archiveMutation.isPending}
-                                aria-label={`归档 ${item.title}`}
-                                onClick={() =>
-                                    modal.confirm({
-                                        title: "归档这条公告？",
-                                        content: "归档后用户端不再展示，但管理记录会保留。",
-                                        okText: "确认归档",
-                                        cancelText: "取消",
-                                        onOk: () => archiveMutation.mutateAsync(item.id),
-                                    })
-                                }
-                            >归档</Button>
-                        </Tooltip>
-                    ) : null}
-                </div>
-            ),
-        },
-    ];
-
+    const archive = (item: SystemAnnouncement) => modal.confirm({
+        rootClassName: "cultivation-admin-overlay",
+        title: "归档这条公告？",
+        content: <p className="break-all">《{item.title}》归档后，用户端不再展示。管理记录会保留。</p>,
+        okText: "确认归档", okButtonProps: { danger: true }, cancelText: "取消",
+        onOk: () => archiveMutation.mutateAsync(item.id),
+    });
+    const items = query.data?.items ?? [];
     return (
-        <section className="cultivation-admin-panel announcement-admin-panel">
+        <section ref={panel} className="cultivation-admin-panel announcement-admin-panel">
             <div className="cultivation-admin-panel-header">
                 <div>
-                    <p>先写公告内容，确认预览后再发布。</p>
+                    <h2>全站公告{query.data ? " · " + query.data.total : ""}</h2>
+                    <p>只有发布后，登录用户才会收到提醒。</p>
                 </div>
                 <Button type="primary" icon={<Plus className="size-4" />} onClick={openCreate}>
                     新建公告
@@ -236,38 +195,55 @@ export function AnnouncementAdminPanel() {
             </div>
 
             <div className="announcement-admin-toolbar">
-                <Input.Search
-                    allowClear
-                    value={searchDraft}
-                    placeholder="搜索标题或正文…"
-                    onChange={(event) => {
-                        setSearchDraft(event.target.value);
-                        if (!event.target.value) setSearch("");
-                    }}
-                    onSearch={(value) => setSearch(value.trim())}
-                />
-                <Select allowClear value={type || undefined} placeholder="全部类型" options={typeOptions} onChange={(value) => setType(value || "")} />
-                <Select allowClear value={status || undefined} placeholder="全部状态" options={statusOptions} onChange={(value) => setStatus(value || "")} />
+                <AdminSearch value={search} onChange={(value) => { changePage(1); setSearch(value); }} busy={setTyping} placeholder="搜索标题或正文" />
+                <Select allowClear aria-label="筛选公告类型" value={type || undefined} placeholder="全部类型" options={typeOptions}
+                    onChange={(value) => { changePage(1); setType(value || ""); }} />
+                <Select allowClear aria-label="筛选公告状态" value={status || undefined} placeholder="全部状态" options={statusOptions}
+                    onChange={(value) => { changePage(1); setStatus(value || ""); }} />
                 <Tooltip title="刷新公告列表">
                     <Button type="text" shape="circle" icon={<RefreshCw className={`size-4 ${query.isFetching ? "animate-spin" : ""}`} />} aria-label="刷新公告列表" onClick={() => query.refetch()} />
                 </Tooltip>
             </div>
 
-            {query.isError ? <div role="alert"><Result status="error" title="公告列表加载失败" subTitle="暂时无法读取公告，请重试。" extra={<Button loading={query.isFetching} onClick={() => void query.refetch()}>重新加载公告</Button>} /></div> : <Table<SystemAnnouncement>
-                className="cultivation-admin-table"
-                rowKey="id"
-                loading={query.isFetching}
-                dataSource={query.data?.items || []}
-                columns={columns}
-                scroll={{ x: 1050 }}
-                locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无匹配公告" /> }}
-                pagination={{ current: page, pageSize: 20, total: query.data?.total || 0, showSizeChanger: false, onChange: setPage, showTotal: (total) => `共 ${total} 条公告` }}
-                onRow={(item) => ({ onDoubleClick: () => openEdit(item) })}
-            />}
+            {query.isError ? <div role="alert"><Result status="error" title="公告列表加载失败" subTitle="暂时无法读取公告，请重试。" extra={<Button loading={query.isFetching} onClick={() => void query.refetch()}>重新加载公告</Button>} /></div> :
+                query.isLoading ? <div className="py-10 text-center"><Spin /></div> :
+                <div inert={typing} className={typing ? "opacity-50" : ""}>
+                    {items.map((item) => <article key={item.id} className="admin-notice" onDoubleClick={() => openEdit(item)}>
+                        <div className="announcement-admin-title-cell">
+                            <div>
+                                <strong title={item.title}>{item.title}</strong>
+                                {item.pinned && <Tag color="gold">置顶</Tag>}
+                            </div>
+                            <span>{item.summary || item.content.slice(0, 90)}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <AnnouncementStatusTag status={item.status} />
+                            <AnnouncementTypeTag type={item.type} />
+                        </div>
+                        <div className="min-w-0 text-xs text-muted-foreground">
+                            <p className="truncate" title={item.authorName}>{item.authorName}</p>
+                            <time dateTime={new Date(item.publishedAt || item.updatedAt).toISOString()}>
+                                {item.publishedAt ? "发布于 " : "更新于 "}{formatTimestamp(item.publishedAt || item.updatedAt)}
+                            </time>
+                        </div>
+                        <div className="announcement-admin-actions" onDoubleClick={(e) => e.stopPropagation()}>
+                            <Button type="text" icon={<Edit3 className="size-4" />} aria-label={`编辑 ${item.title}`} onClick={() => openEdit(item)}>编辑</Button>
+                            {item.status !== "archived" &&
+                                <Button type="text" danger icon={<Archive className="size-4" />} aria-label={`归档 ${item.title}`}
+                                    loading={archiveMutation.isPending && archiveMutation.variables === item.id} disabled={archiveMutation.isPending}
+                                    onClick={() => archive(item)}>归档</Button>}
+                        </div>
+                    </article>)}
+                    {!items.length && <Empty className="py-8" image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无匹配公告">
+                        {page > 1 && <Button onClick={() => changePage(1)}>回到第一页</Button>}
+                    </Empty>}
+                    <PageBar page={page} total={query.data?.total ?? 0} onPage={changePage} />
+                </div>}
+
 
             <Drawer
                 title={editing ? "编辑公告" : "新建公告"}
-                width={1360}
+                size={1360}
                 className="announcement-editor-drawer"
                 rootClassName="cultivation-admin-overlay"
                 open={drawerOpen}
@@ -277,6 +253,7 @@ export function AnnouncementAdminPanel() {
                     <div className="announcement-admin-drawer-footer">
                         <span aria-live="polite">{saveMutation.isPending ? "正在保存…" : dirty ? "有未保存的更改" : "尚未修改"} · {editing?.status === "published" ? "仅改样式保留已读；修改标题或正文等内容会重新提醒" : "可以先保存草稿，再确认发布"}</span>
                         <div>
+                            <Button className="admin-preview-jump" type="text" onClick={() => preview.current?.scrollIntoView({ block: "start" })}>看预览</Button>
                             <Button disabled={saveMutation.isPending} onClick={closeDrawer}>取消</Button>
                             <Button type="primary" disabled={!dirty} loading={saveMutation.isPending} onClick={() => void submit().catch(() => { /* Field validation or the mutation already displays the error. */ })}>
                                 {submitLabel}
@@ -291,7 +268,7 @@ export function AnnouncementAdminPanel() {
                         name="title"
                         label="公告标题"
                         rules={[
-                            { required: true, message: "请输入公告标题" },
+                            { required: true, whitespace: true, message: "请输入公告标题" },
                             { min: 2, message: "标题至少 2 个字符" },
                         ]}
                     >
@@ -301,7 +278,7 @@ export function AnnouncementAdminPanel() {
                         name="content"
                         label="公告正文"
                         rules={[
-                            { required: true, message: "请输入公告正文" },
+                            { required: true, whitespace: true, message: "请输入公告正文" },
                             { min: 2, message: "正文至少 2 个字符" },
                         ]}
                         extra="直接输入文字，空行可以分段。"
@@ -316,10 +293,10 @@ export function AnnouncementAdminPanel() {
                         <summary className="cursor-pointer text-base font-semibold">发布设置 · {statusOptions.find((option) => option.value === (selectedStatus || editing?.status || "draft"))?.label}</summary>
                         <div className="announcement-admin-form-grid mt-4">
                             <Form.Item name="type" label="公告类型" rules={[{ required: true, message: "请选择公告类型" }]}>
-                                <Select options={typeOptions} />
+                                <Select aria-label="公告类型" options={typeOptions} />
                             </Form.Item>
                             <Form.Item name="status" label="公告状态" extra={editing?.status === "published" && selectedStatus === "draft" ? "保存为草稿后，用户端将不再展示这条公告。" : undefined} rules={[{ required: true, message: "请选择公告状态" }]}>
-                                <Select options={formStatusOptions} />
+                                <Select aria-label="公告状态" options={formStatusOptions} />
                             </Form.Item>
                         </div>
                         <Form.Item name="pinned" label="置顶公告" valuePropName="checked" extra="置顶公告会优先出现在系统公告顶部。">
@@ -336,9 +313,10 @@ export function AnnouncementAdminPanel() {
                         <AnnouncementStyleFields />
                     </details>
                 </Form>
-                <aside className="announcement-editor-preview" aria-label="公告实时预览">
+                <aside ref={preview} className="announcement-editor-preview" aria-label="公告实时预览">
                     <div className="announcement-preview-toolbar">
                         <h3>实时预览</h3>
+                        <Button className="admin-preview-jump" type="text" onClick={() => form.scrollToField("title", { block: "start" })}>返回编辑</Button>
                         <Segmented aria-label="预览尺寸" value={previewDevice} onChange={(value) => setPreviewDevice(value as "adaptive" | "mobile")} options={[
                             { value: "adaptive", label: <span><Monitor className="size-4" aria-hidden="true" />自适应</span> },
                             { value: "mobile", label: <span><Smartphone className="size-4" aria-hidden="true" />手机</span> },

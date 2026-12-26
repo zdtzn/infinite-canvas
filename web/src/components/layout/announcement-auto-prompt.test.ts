@@ -55,9 +55,9 @@ function session() {
     });
     return {
         reads, resolveRead, rejectRead,
-        render() {
+        render(paused = false) {
             cursor = 0;
-            const view = Component({ userId: "alice" }) as React.ReactElement<any>;
+            const view = Component({ userId: "alice", paused }) as React.ReactElement<any>;
             effects.splice(0).forEach((effect) => effect());
             return view.props;
         },
@@ -68,6 +68,18 @@ function session() {
         get invalidations() { return invalidations; },
     };
 }
+
+test("administration pauses the popup without marking the announcement read or losing a deferral", () => {
+    const view = session();
+    expect(view.render(true).open).toBe(false);
+    expect(view.reads).toHaveLength(0);
+    const modal = view.render();
+    expect(modal.open).toBe(true);
+    modal.onCancel();
+    expect(view.render(true).open).toBe(false);
+    expect(view.render().open).toBe(false);
+    expect(view.reads).toHaveLength(0);
+});
 
 test("first-visit prompt uses the same lunar card as the announcement center", () => {
     const modal = session().render();

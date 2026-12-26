@@ -1,5 +1,5 @@
 export type AdminSectionKey = "overview" | "users" | "rules" | "capabilities" | "announcements" | "monitoring" | "records";
-export type AdminRecordKind = "usage" | "ledger" | "audit-logs" | "login-logs" | "breakthroughs";
+export type AdminRecordKind = "usage" | "wallet" | "ledger" | "audit-logs" | "login-logs" | "breakthroughs";
 
 export function resolveAdminSection(value: string | null): AdminSectionKey {
     if (value === "users" || value === "overview" || value === "rules" || value === "capabilities" || value === "announcements" || value === "monitoring" || value === "records") return value;
@@ -10,6 +10,6 @@ export function resolveAdminSection(value: string | null): AdminSectionKey {
 }
 
 export function resolveAdminRecordKind(value: string | null): AdminRecordKind {
-    if (value === "ledger" || value === "audit-logs" || value === "login-logs" || value === "breakthroughs") return value;
+    if (value === "wallet" || value === "ledger" || value === "audit-logs" || value === "login-logs" || value === "breakthroughs") return value;
     return "usage";
 }

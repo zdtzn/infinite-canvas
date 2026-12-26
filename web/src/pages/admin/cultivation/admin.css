@@ -1,3413 +1,608 @@
-/* 掌教殿 · 深海东方管理中枢 */
-
-@layer components {
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item {
-        display: grid;
-        grid-template-columns: 1.35rem 4.2rem minmax(0, 1fr) 5.5rem 3.2rem;
-        align-items: center;
-        gap: 0.55rem;
-        min-height: 5.35rem;
-        padding: 0.45rem 0.7rem 0.45rem 0.5rem;
-        overflow: hidden;
-        border-radius: 0.55rem;
-    }
-
-    .cultivation-admin-page .cultivation-realm-tier,
-    .cultivation-admin-page .cultivation-realm-visual-badge,
-    .cultivation-admin-page .cultivation-realm-aura,
-    .cultivation-admin-page .cultivation-realm-state-wrap {
-        position: relative;
-        z-index: 1;
-    }
-
-    .cultivation-admin-page .cultivation-realm-tier {
-        width: auto;
-        color: color-mix(in srgb, var(--cultivation-admin-accent) 70%, #5b6f80 30%);
-        font-size: 0.58rem;
-        font-variant-numeric: tabular-nums;
-        letter-spacing: 0.04em;
-        text-align: center;
-    }
-
-    .cultivation-admin-page .cultivation-realm-visual-badge {
-        display: grid;
-        width: 4.2rem;
-        height: 4.3rem;
-        place-items: center;
-        overflow: hidden;
-        border: 1px solid color-mix(in srgb, var(--cultivation-admin-accent) 28%, rgb(151 177 204 / 18%));
-        border-radius: 0.7rem;
-        background: rgb(5 14 24 / 68%);
-        box-shadow: inset 0 0 18px rgb(0 0 0 / 24%);
-        transition:
-            border-color 180ms ease,
-            box-shadow 180ms ease,
-            transform 180ms ease;
-    }
-
-    .cultivation-admin-page .cultivation-realm-visual-badge img {
-        width: 100%;
-        height: 100%;
-        object-fit: contain;
-        object-position: center;
-    }
-
-    .cultivation-admin-page .cultivation-realm-aura {
-        display: grid;
-        width: 5.5rem;
-        height: 4.3rem;
-        place-items: center;
-        overflow: hidden;
-        border-radius: 0.65rem;
-        opacity: 0.9;
-        transition:
-            opacity 180ms ease,
-            transform 180ms ease;
-    }
-
-    .cultivation-admin-page .cultivation-realm-aura img {
-        width: 100%;
-        height: 100%;
-        object-fit: contain;
-        object-position: center;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items .cultivation-realm-symbol {
-        display: none;
-    }
-
-    .cultivation-admin-page .cultivation-realm-name {
-        font-size: 1.08rem;
-        font-weight: 700;
-        line-height: 1.45rem;
-        text-shadow: 0 1px 12px rgb(0 0 0 / 28%);
-    }
-
-    .cultivation-admin-page .cultivation-realm-meta {
-        margin-top: 0.35rem;
-        font-size: 0.72rem;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item:hover .cultivation-realm-visual-badge,
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item.is-active .cultivation-realm-visual-badge {
-        border-color: color-mix(in srgb, var(--cultivation-admin-accent) 72%, white 8%);
-        box-shadow:
-            inset 0 0 18px rgb(0 0 0 / 18%),
-            0 0 22px color-mix(in srgb, var(--cultivation-admin-accent) 18%, transparent);
-        transform: scale(1.03);
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item:hover .cultivation-realm-aura,
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item.is-active .cultivation-realm-aura {
-        opacity: 1;
-        transform: scale(1.04);
-    }
-
-    @media (max-width: 1024px) {
-        .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item {
-            grid-template-columns: 1.2rem 3.8rem minmax(0, 1fr) 5rem 2.8rem;
-            min-height: 5rem;
-        }
-
-        .cultivation-admin-page .cultivation-realm-visual-badge,
-        .cultivation-admin-page .cultivation-realm-aura {
-            width: 100%;
-            height: 3.9rem;
-        }
-    }
-
-    @media (max-width: 680px) {
-        .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item {
-            grid-template-columns: 1.1rem 3.6rem minmax(0, 1fr) 4.7rem 2.6rem;
-            min-height: 4.9rem;
-        }
-
-        .cultivation-admin-page .cultivation-admin-realm-rail {
-            grid-template-columns: minmax(0, 1fr);
-        }
-
-        .cultivation-admin-page .cultivation-admin-realm-node {
-            grid-template-columns: 3.2rem minmax(0, 1fr) 5rem;
-        }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        .cultivation-admin-page .cultivation-realm-visual-badge,
-        .cultivation-admin-page .cultivation-realm-aura {
-            transition: none;
-        }
-    }
+/* 掌教殿的色板由 getAdminAntThemeConfig 提供，抽屉和弹窗渲染在独立容器。 */
+.cultivation-admin-scope, .cultivation-admin-page, .cultivation-admin-overlay {
+    --background: var(--ant-color-bg-layout);
+    --foreground: var(--ant-color-text);
+    --card: var(--ant-color-bg-container);
+    --border: var(--ant-color-border-secondary);
+    --muted-foreground: var(--ant-color-text-secondary);
+    --primary: var(--ant-color-primary);
+    --selected: var(--ant-color-primary-bg);
+    --subtle: var(--ant-color-fill-tertiary);
+    --positive: var(--ant-color-success);
+    --negative: var(--ant-color-error);
+    color: var(--foreground);
+    font-variant-numeric: tabular-nums;
 }
 
-@layer components {
-    .cultivation-admin-page .announcement-admin-panel {
-        min-width: 0;
-    }
+.cultivation-admin-page { background: var(--background); }
+.cultivation-admin-shell { display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); height: 100%; }
+.cultivation-admin-sidebar {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 1.5rem .875rem 1rem;
+    background: var(--card);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+}
+.admin-brand { display: flex; align-items: center; gap: .75rem; margin: 0 .875rem .75rem; color: var(--primary); }
+.admin-brand strong { font-size: 1.625rem; letter-spacing: .04em; color: var(--foreground); }
+.cultivation-admin-sidebar nav { flex: 1; padding-bottom: 1.75rem; }
+.cultivation-admin-sidebar nav p { margin: 1.5rem .875rem .5rem; color: var(--muted-foreground); font-size: .78rem; }
+.cultivation-admin-sidebar :is(button, a) {
+    display: flex;
+    width: 100%;
+    min-height: 44px;
+    align-items: center;
+    gap: .75rem;
+    margin: .2rem 0;
+    padding: .5rem .875rem;
+    border-radius: .625rem;
+    font-size: .9rem;
+    color: var(--foreground);
+}
+.cultivation-admin-sidebar a { color: var(--muted-foreground); }
+.cultivation-admin-sidebar :is(button, a):hover { background: var(--subtle); }
+.cultivation-admin-sidebar button[aria-current="page"] { color: var(--primary); font-weight: 650; background: var(--selected); }
+.cultivation-admin-workspace { min-width: 0; min-height: 0; display: flex; flex-direction: column; --gutter: clamp(1rem, 2.15vw, 2.5rem); }
+.cultivation-admin-header, .cultivation-admin-content { width: 100%; max-width: 104rem; margin-inline: auto; padding-inline: var(--gutter); }
+.cultivation-admin-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 5.5rem; flex: none; }
+.cultivation-admin-header h1 { font-weight: 680; font-size: 1.625rem; line-height: 1.35; }
+.admin-header-actions, .admin-find { display: flex; gap: .5rem; align-items: center; }
+.admin-find { min-height: 40px; color: var(--muted-foreground); font-size: .875rem; }
+.admin-find:hover { color: var(--primary); }
+.admin-find kbd { font: inherit; font-size: .75rem; border-radius: 5px; background: var(--card); padding: .1rem .4rem; border: 1px solid var(--border); }
+.admin-mobile-select { display: none; }
+.cultivation-admin-content { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-bottom: 3rem; container-type: inline-size; }
 
-    .cultivation-admin-page .announcement-admin-toolbar {
-        display: grid;
-        grid-template-columns: minmax(240px, 1fr) 150px 150px 2.25rem;
-        gap: 0.65rem;
-        align-items: center;
-        margin-bottom: 1rem;
-    }
+:is(.cultivation-admin-page, .cultivation-admin-overlay) {
+    button:not(:disabled), summary { cursor: pointer; }
+    button:focus-visible, summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+    h2, h3 { margin: 0; color: var(--foreground); font-weight: 650; line-height: 1.5; }
+    h2 { font-size: 1.125rem; }
+    h3 { font-size: 1rem; }
+    small, .admin-note { font-size: .8rem; line-height: 1.5; color: var(--muted-foreground); }
+    .admin-note { margin: .5rem 0 1rem; }
+}
+:where(.admin-directory, .admin-journal, .admin-record-owner, .admin-stages, .admin-cap-groups > section,
+    .admin-quotas button, .admin-rewards > div, .cultivation-admin-panel, .cultivation-overview-metrics) {
+    border-radius: 14px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    min-width: 0;
+}
+.admin-toolbar, .admin-record-filters { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.admin-toolbar > .ant-input-affix-wrapper, .admin-record-filters > .ant-input-affix-wrapper { width: min(36%, 27rem); }
+.admin-toolbar > .ant-select, .admin-record-filters > .ant-select { width: 8.5rem; }
+.admin-toolbar-count { display: flex; align-items: center; gap: .5rem; margin-left: auto; color: var(--muted-foreground); font-size: .825rem; }
+.admin-pages { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: flex-end; padding: 1.2rem 0; font-size: .82rem; color: var(--muted-foreground); }
+.admin-entry-name, .admin-person button:not(.ant-btn) { text-align: left; }
+.admin-person button:not(.ant-btn):hover strong, .admin-person-title button:hover .cultivation-user-name, .admin-entry-name:not(:disabled):hover { color: var(--primary); text-decoration: underline; text-underline-offset: .22em; }
+.admin-person {
+    display: grid;
+    align-items: center;
+    gap: 1rem;
+    grid-template-columns: minmax(13rem, 1.35fr) minmax(9rem, 1fr) minmax(7rem, .82fr) minmax(8rem, .9fr) minmax(6rem, .75fr) auto;
+    padding: .825rem 1.125rem;
+    font-size: .875rem;
+    line-height: 1.5;
+}
+.admin-person-head { padding-block: .72rem; font-size: .79rem; color: var(--muted-foreground); background: color-mix(in srgb, var(--subtle) 55%, transparent); border-radius: 13px 13px 0 0; }
+.admin-person-head span:last-child { width: 15.75rem; }
+.admin-person + .admin-person, .admin-entry + .admin-entry, .admin-stages button + button, .admin-capability + .admin-capability { border-top: 1px solid var(--border); }
+.admin-person:last-child, .admin-entry:last-child, .admin-stages button:last-child { border-radius: 0 0 13px 13px; }
+.admin-person > *, .admin-person-stage > span, .admin-person-title > *, .admin-entry-body > span, .admin-stages button > span, .admin-quotas span { min-width: 0; }
+:is(.admin-person, .admin-entry, .admin-stages, .admin-quotas) :is(strong, small), .admin-person-head span {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+:is(.admin-person, .admin-entry, .admin-stages, .admin-quotas) strong { font-weight: 560; }
+:is(.admin-person, .admin-entry, .admin-stages, .admin-quotas) small { margin-top: .18rem; font-size: .78rem; }
+.admin-person-title, .admin-owner, .admin-person-stage, .cultivation-user-identity, .admin-row-actions, .admin-copy { display: flex; align-items: center; gap: .725rem; }
+.admin-person-title { justify-content: space-between; gap: .45rem; padding-right: .4rem; }
+.cultivation-user-identity { min-width: 0; }
+.cultivation-user-name { font-size: .92rem; font-weight: 610; line-height: 1.45; }
+.cultivation-user-id { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.cultivation-user-avatar {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 2.35rem;
+    height: 2.35rem;
+    border-radius: 50%;
+    object-fit: cover;
+    background: var(--subtle);
+    font-size: .95rem;
+    font-weight: 600;
+    color: var(--muted-foreground);
+}
+.cultivation-user-identity.is-large .cultivation-user-avatar { width: 2.875rem; height: 2.875rem; }
+.cultivation-user-identity.is-large .cultivation-user-name { font-size: 1rem; }
+.admin-state { flex: none; display: inline-flex; align-items: center; gap: .35rem; font-size: .76rem; color: var(--negative); }
+.admin-state[data-status="NORMAL"] { color: var(--positive); }
+.admin-state::before { content: ""; width: .38rem; height: .38rem; border-radius: 50%; background: currentColor; }
+.admin-person-stage { gap: .5rem; }
+.admin-quota-mobile { display: none; }
+.admin-levels img, .admin-emblem, .admin-quotas img, .admin-person-stage img, .cultivation-admin-realm-node img { border-radius: 12%; }
+.admin-levels img { width: 3.5rem; max-width: 100%; }
+.admin-quotas img { height: 3.75rem; }
+.admin-person-stage .cultivation-user-name, .admin-person .cultivation-user-id { text-overflow: clip; }
+.admin-person .cultivation-user-id { font-size: .715rem; letter-spacing: -.012em; }
+.cultivation-admin-balance-modal .ant-segmented { margin-bottom: 1rem; }
+.admin-checks legend { border-bottom: 0; padding-bottom: 0; }
+.cultivation-admin-overlay .admin-checks > label { align-items: center; }
+.cultivation-admin-overlay .admin-matrix > label { align-items: center; }
+.cultivation-admin-overlay .admin-owner .cultivation-user-identity { min-width: 6rem; }
+.cultivation-admin-overlay .admin-stage-pick .ant-checkbox-wrapper { align-items: center; }
+.admin-person-stage img { width: 2.625rem; height: 2.625rem; flex: none; object-fit: contain; }
+.admin-person-credit strong { font-size: 1rem; }
+.admin-person-credit strong span { font-size: .8rem; font-weight: 450; }
+.admin-row-actions { justify-content: flex-end; gap: .125rem; }
+.admin-row-actions .ant-btn:not(.ant-btn-icon-only) { padding-inline: .68rem; gap: .36rem; }
+.admin-directory .admin-assign, .admin-record-owner .admin-assign {
+    background: var(--selected);
+    border-color: transparent;
+    color: var(--primary);
+    font-weight: 550;
+}
+.admin-directory .admin-assign:hover, .admin-record-owner .admin-assign:hover { border-color: var(--primary); background: var(--selected); color: var(--primary); }
+.admin-directory .admin-row-actions { width: 15.75rem; }
+@media (hover: hover) {
+    .admin-person:not(.admin-person-head):hover, .admin-entry:hover, .admin-stages button:hover { background: color-mix(in srgb, var(--subtle) 56%, transparent); }
+}
+@container (max-width: 67rem) {
+    .admin-person { gap: .55rem; padding: .85rem; grid-template-columns: minmax(10rem,1.25fr) minmax(7rem,1fr) minmax(6rem,.75fr) minmax(6rem,.75fr) 14.25rem; }
+    .admin-person > :nth-child(5) { display: none; }
+    .admin-person .admin-row-actions { width: 14.25rem; }
+    .admin-person-head span:last-child { width: auto; }
+    .admin-person-stage img { width: 2rem; }
+    .admin-row-actions .ant-btn:not(.ant-btn-icon-only) { padding-inline: .5rem; }
+}
+@container (max-width: 48rem) {
+    .admin-toolbar, .admin-record-filters { gap: .55rem; margin-bottom: .85rem; }
+    .admin-toolbar > .ant-input-affix-wrapper, .admin-record-filters > .ant-input-affix-wrapper { width: 100%; }
+    .admin-toolbar > .ant-select, .admin-record-filters > .ant-select { flex: 1; min-width: 6rem; }
+    .admin-toolbar-count { gap: .1rem; }
+    .admin-directory { display: grid; gap: .75rem; background: transparent; border: 0; }
+    .admin-directory .admin-person { padding: .95rem; gap: .85rem .45rem; grid-template-columns: .92fr 1.38fr 1fr; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+    .admin-directory .admin-person-head { display: none; }
+    .admin-person-title { grid-column: 1 / 3; justify-content: flex-start; }
+    .admin-person-title .cultivation-user-identity { gap: .525rem; }
+    .admin-person-stage { justify-content: end; gap: .25rem; }
+    .admin-person-stage strong { white-space: normal; overflow-wrap: anywhere; }
+    .admin-quota-mobile { display: inline; }
+    .admin-quota-source { display: none; }
+    .admin-person-stage span { text-align: right; }
+    .admin-person-stage img { width: 2rem; }
+    .admin-directory .admin-person-count { display: block; text-align: right; }
+    .admin-person-quota { padding-left: .5rem; }
+    .admin-person-quota small { font-size: .72rem; }
+    .admin-directory .admin-row-actions { width: auto; grid-column: 1/-1; gap: .6rem; }
+    .admin-directory .admin-row-actions > button { flex: 1; }
+    .admin-directory .admin-person .admin-person-title { padding: 0; }
+    .admin-pages { flex-wrap: nowrap; justify-content: center; }
+    .admin-pages > span { display: none; }
+}
+@container (max-width: 23rem) {
+    .admin-person-stage img { display: none; }
+    .admin-person .admin-state { font-size: .72rem; }
+    .admin-person-title .cultivation-user-avatar { width: 1.9rem; height: 1.9rem; }
+    .admin-person small { font-size: .72rem; }
+    .admin-directory .admin-person { padding: .8rem; font-size: .82rem; grid-template-columns: .93fr 1.27fr 1.1fr; }
+    .admin-directory .admin-row-actions { gap: .3rem; }
+    .admin-directory .admin-row-actions .ant-btn { padding-inline: .25rem; gap: .25rem; font-size: .8rem; }
+    .admin-person-quota { padding-left: 0; }
+}
+@media (max-width: 1030px) {
+    .cultivation-admin-shell { grid-template-columns: minmax(0, 1fr); }
+    .cultivation-admin-sidebar, .admin-find kbd { display: none; }
+    .cultivation-admin-header h1 { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+    .cultivation-admin-header { min-height: 4.6rem; }
+    .admin-mobile-select { display: block; }
+    .admin-mobile-select .ant-select { width: 10rem; height: 44px; }
+}
+@media (max-width: 680px) {
+    .cultivation-admin-workspace { --gutter: .875rem; }
+    .cultivation-admin-header { gap: .25rem; }
+    .admin-mobile-select .ant-select { width: 9.2rem; }
+    .admin-header-actions { gap: .125rem; }
+    .cultivation-admin-page :is(.ant-select, .ant-btn, .ant-input-affix-wrapper), .cultivation-admin-overlay .ant-btn { min-height: 44px; }
+    .cultivation-admin-page .ant-btn-icon-only, .cultivation-admin-overlay .ant-btn-icon-only { min-width: 44px; }
+}
 
-    .cultivation-admin-page .announcement-admin-title-cell {
-        min-width: 0;
-    }
+/* 用户档案和可追溯的六类记录 */
+.admin-record-top, .admin-setting-head, .admin-heading, .admin-rule-title { display: flex; gap: .8rem; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.admin-record-top, .admin-setting-head { margin-bottom: 1rem; }
+.admin-record-top > .ant-select { width: min(42%, 23rem); }
+.admin-lookup { flex: 1; max-width: 26rem; }
+.admin-record-owner { margin-bottom: 1rem; padding: 1rem 1.25rem; }
+.admin-record-owner .admin-owner { gap: .75rem; }
+.admin-usage-toggle { display: none; }
+.admin-owner { flex-wrap: wrap; }
+.admin-owner .cultivation-user-identity { flex: 1; min-width: 8rem; }
+.admin-copy { min-height: 2.5rem; padding: .5rem; color: var(--muted-foreground); }
+.admin-record-stats, .admin-inline-stats { display: flex; gap: 1rem; justify-content: space-between; }
+.admin-record-stats { flex: 3; border-inline: 1px solid var(--border); padding-inline: 1.5rem; }
+:is(.admin-inline-stats, .admin-record-stats) > div { font-size: .78rem; color: var(--muted-foreground); }
+:is(.admin-inline-stats, .admin-record-stats) strong { display: block; font-size: .95rem; font-weight: 620; color: var(--foreground); margin-top: .3rem; }
+.admin-models { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding-top: .8rem; color: var(--muted-foreground); font-size: .8rem; }
+.admin-models button { padding: .3rem .6rem; background: var(--subtle); color: var(--foreground); border-radius: .45rem; overflow-wrap: anywhere; }
+.admin-models button:hover { color: var(--primary); }
+.admin-models button[aria-pressed="true"] { color: var(--primary); background: var(--selected); box-shadow: inset 0 0 0 1px currentColor; }
+.admin-tabs { display: flex; gap: 1.675rem; }
+.admin-tabs button { padding: .55rem .1rem .75rem; border-bottom: 2px solid transparent; color: var(--muted-foreground); font-size: .95rem; min-height: 44px; }
+.admin-tabs button:hover { color: var(--primary); }
+.admin-tabs button[aria-pressed="true"] { color: var(--primary); font-weight: 660; border-color: currentColor; }
+.admin-record-tabs, .admin-setting-head { border-bottom: 1px solid var(--border); margin-bottom: 1.1rem; }
+.admin-setting-head > .ant-btn.admin-jump { color: var(--muted-foreground); }
+.admin-entry, .admin-entry-body { display: grid; gap: 1.5rem; align-items: center; text-align: left; }
+.admin-entry { grid-template-columns: minmax(8rem, .21fr) minmax(0, 1fr); padding-inline: 1.25rem; min-width: 0; }
+.admin-entry-name { min-width: 0; font-size: .9rem; }
+.admin-entry-body { grid-template-columns: minmax(0, 1fr) minmax(11.5rem, .55fr) auto 1rem; padding-block: 1rem; min-width: 0; font-size: .9rem; }
+.admin-entry-result { text-align: right; }
+[data-tone="good"] { color: var(--positive); }
+[data-tone="attention"] { color: var(--negative); }
+[data-tone="pending"] { color: var(--primary); }
+.admin-entry time { color: var(--muted-foreground); font-size: .8rem; }
+.admin-detail > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: .5rem; align-items: start; padding: .75rem 0; border-top: 1px solid var(--border); }
+.admin-detail dt { color: var(--muted-foreground); }
+.admin-detail dd { overflow-wrap: anywhere; white-space: pre-line; }
+@container (max-width: 61rem) {
+    .admin-record-stats { flex: 1 1 100%; order: 2; border: 0; padding: .5rem 0 0; }
+}
+@container (max-width: 48rem) {
+    .admin-record-top > .ant-select { width: 100%; }
+    .admin-record-top:has(> .ant-btn) { gap: .45rem; }
+    .admin-record-top > .ant-btn { padding: 0 .15rem; font-size: .825rem; }
+    .admin-record-top > .ant-btn + .admin-lookup { flex: 1; min-width: 13rem; }
+    .admin-record-top > .ant-btn + .admin-lookup input { font-size: .8rem; }
+    .admin-lookup { flex-basis: 100%; max-width: none; }
+    .admin-record-owner { padding: .75rem; }
+    .admin-record-owner .admin-owner { gap: .5rem; }
+    .admin-usage-toggle { min-height: 44px; display: flex; align-items: center; gap: .25rem; font-size: .82rem; color: var(--muted-foreground); }
+    .admin-usage-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+    .admin-record-owner[data-expanded="false"] :is(.admin-record-stats, .admin-models) { display: none; }
+    .admin-record-stats { display: grid; grid-template-columns: 1fr 1fr; gap: .65rem; }
+    .admin-record-owner .admin-row-actions { flex-basis: 100%; order: 3; justify-content: space-between; }
+    .admin-record-owner .admin-row-actions > button { padding-inline: .4rem; }
+    .admin-models button { min-height: 40px; }
+    .admin-tabs { display: grid; width: 100%; grid-template-columns: repeat(3, 1fr); gap: .2rem; padding: .25rem; border-radius: 10px; border: 1px solid var(--border); background: var(--card); }
+    .admin-tabs button { font-size: .865rem; padding: .375rem .125rem; border: 0; border-radius: 7px; }
+    .admin-tabs button[aria-pressed="true"] { background: var(--selected); }
+    .admin-entry { position: relative; padding: .25rem 1rem 1rem; gap: 0; grid-template-columns: 1fr; }
+    .admin-entry-name { display: flex; align-items: center; gap: .5rem; min-height: 44px; max-width: 55%; }
+    .admin-entry-name small { font-size: .7rem; }
+    .admin-entry-body { grid-template-columns: minmax(0, 1fr) auto; padding: .1rem 0; font-size: .86rem; gap: .5rem; min-height: 44px; }
+    .admin-entry-main strong, .admin-entry small { white-space: normal; overflow-wrap: anywhere; }
+    .admin-entry-result { max-width: 9.75rem; }
+    .admin-entry time { position: absolute; top: 1.075rem; right: 1rem; font-size: .72rem; }
+    .admin-entry svg { display: none; }
+    .admin-entry small { font-size: .75rem; }
+    .admin-entry-body small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+    .admin-detail > div { grid-template-columns: 5.5rem minmax(0, 1fr); }
+}
 
-    .cultivation-admin-page .announcement-admin-title-cell > div {
-        display: flex;
-        min-width: 0;
-        align-items: center;
-        gap: 0.45rem;
-    }
+/* 成长、阶段分配、额度与奖励 */
+.admin-levels { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: .4rem; margin-bottom: 1rem; }
+.admin-levels button {
+    display: grid;
+    min-width: 0;
+    justify-items: center;
+    align-content: center;
+    padding: .25rem .125rem .55rem;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-size: .82rem;
+}
+.admin-levels img { height: 3.5rem; object-fit: contain; }
+.admin-levels span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.admin-levels button:hover { background: var(--card); border-color: var(--border); }
+.admin-levels button[aria-pressed="true"] { background: var(--card); color: var(--primary); border-color: var(--primary); font-weight: 650; }
+.admin-level-picker { display: none; }
+.admin-growth {
+    display: flex;
+    position: relative;
+    align-items: center;
+    isolation: isolate;
+    min-height: 8.75rem;
+    overflow: hidden;
+    gap: 1.125rem;
+    padding: 1rem 1.6rem;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    margin-bottom: 1.5rem;
+}
+.admin-landscape { position: absolute; z-index: -1; inset: 0 0 0 auto; width: 65%; height: 100%; object-fit: cover; mask-image: linear-gradient(90deg, transparent, black 57%); }
+.admin-emblem { width: 6.5rem; height: 6.5rem; object-fit: contain; }
+.admin-level-meta { min-width: 0; flex: 1; }
+.admin-level-meta h2 { display: flex; align-items: center; flex-wrap: wrap; gap: .875rem; font-size: 1.75rem; overflow-wrap: anywhere; }
+.admin-level-meta h2 span { font-size: .825rem; font-weight: 500; color: var(--positive); }
+.admin-level-meta p { color: var(--muted-foreground); margin: .35rem 0 0; font-size: .875rem; }
+.admin-growth-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.admin-heading { margin-bottom: 1rem; }
+.admin-heading p { margin: .25rem 0 0; font-size: .84rem; color: var(--muted-foreground); line-height: 1.65; }
+.admin-stages button, .admin-quotas button { display: grid; align-items: center; text-align: left; gap: 1rem; width: 100%; padding: .875rem 1.25rem; font-size: .925rem; }
+.admin-stages button { grid-template-columns: minmax(5rem,.35fr) minmax(8rem,.55fr) minmax(0,1.5fr) 1rem; }
+.admin-stages button:first-child { border-radius: 13px 13px 0 0; }
+.admin-quotas, .admin-cap-groups, .admin-rewards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.admin-quotas button { grid-template-columns: 3.75rem minmax(4rem, 1fr) minmax(4rem,.9fr) minmax(2rem,.55fr) 1rem; padding: .85rem; gap: .6rem; }
+.admin-quotas button:hover { border-color: var(--primary); }
+.admin-quotas img { width: 3.75rem; height: 3.75rem; object-fit: contain; }
+.admin-cap-groups { align-items: start; }
+.admin-cap-groups > section { padding: 1.125rem; }
+.admin-cap-groups h3 { display: flex; gap: .6rem; align-items: center; padding-bottom: .5rem; }
+.admin-cap-groups h3 svg { color: var(--primary); }
+.admin-capability { padding: 1rem 0 .5rem; }
+.admin-capability > div { display: flex; align-items: center; justify-content: space-between; gap: .25rem; flex-wrap: wrap; }
+.admin-capability strong { font-size: .95rem; font-weight: 580; }
+.admin-capability > div + div { margin-top: .25rem; color: var(--muted-foreground); font-size: .8rem; }
+.admin-capability .ant-btn { padding-inline: .425rem; color: var(--primary); gap: .1rem; }
+.admin-cap-groups .admin-note { margin: 0; }
+.admin-rewards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.admin-rewards > div { padding: 1.25rem; font-size: .9rem; }
+.admin-rewards strong { display: block; margin-top: .4rem; font-size: 1.65rem; }
+.admin-rewards small { font-weight: 440; }
+@container (max-width: 66rem) {
+    .admin-quotas, .admin-cap-groups { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .admin-growth { gap: .65rem; padding: .875rem; }
+    .admin-emblem { width: 5.5rem; }
+    .admin-levels { gap: .15rem; }
+    .admin-level-meta p { max-width: 18rem; line-height: 1.7; }
+}
+@container (max-width: 48rem) {
+    .admin-levels { display: none; }
+    .admin-level-picker { display: grid; grid-template-columns: auto 1fr auto; gap: .75rem; margin-bottom: .7rem; }
+    .admin-setting-head { border: 0; margin-bottom: .8rem; }
+    .admin-setting-head > .ant-btn.admin-jump { display: none; }
+    .admin-tabs:has(button:only-child), .admin-tabs:has(button:nth-child(2):last-child) { grid-template-columns: repeat(2, 1fr); }
+    .admin-growth { display: grid; grid-template-columns: 4.5rem minmax(0,1fr); margin-bottom: 1.15rem; padding: .75rem; }
+    .admin-landscape { height: 45%; width: 100%; top: auto; mask-image: linear-gradient(180deg, transparent, black 90%); }
+    .admin-emblem { height: 4.75rem; width: 4.5rem; }
+    .admin-level-meta h2 { font-size: 1.35rem; gap: .25rem .6rem; }
+    .admin-level-meta p span { display: none; }
+    .admin-level-meta p { margin-top: .22rem; font-size: .76rem; }
+    .admin-growth-actions { grid-column: 1/-1; }
+    .admin-growth-actions > button { flex: 1; }
+    .admin-stages button { padding: .85rem; grid-template-columns: .76fr 1.2fr 1fr 1rem; gap: .5rem; font-size: .86rem; }
+    .admin-stages button > span:nth-child(3) { align-self: start; }
+    .admin-stages button > span:nth-child(3) small { max-width: 6rem; }
+    .admin-stages small { font-size: .71rem; }
+    .admin-quotas, .admin-cap-groups { grid-template-columns: 1fr; gap: .7rem; }
+    .admin-quotas button { gap: .4rem; font-size: .84rem; }
+    .admin-rewards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+}
 
-    .cultivation-admin-page .announcement-admin-title-cell strong {
-        overflow: hidden;
-        color: #ece8df;
-        font-weight: 650;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
+/* 编辑器与确认 */
+.admin-savebar, .admin-toggle-line, .cultivation-balance-current { display: flex; gap: .75rem; align-items: center; }
+.admin-savebar > span { flex: 1; color: var(--muted-foreground); font-size: .78rem; }
+.admin-edit-form > section, .admin-rule-form > h3 { margin-top: 1.25rem; }
+.admin-edit-form h3, .admin-rule-form h3 { margin-block: 0 .75rem; }
+.admin-edit-form > section { margin-bottom: 1.125rem; }
+.admin-toggle-line { margin: .65rem 0 1.25rem; }
+.admin-toggle-line > :first-child { flex: 1; min-width: 0; }
+.admin-toggle-line > :not(:first-child) { flex: none; }
+.admin-rule-title { gap: .5rem; align-items: baseline; }
+.admin-rule-title > span { max-width: 60%; overflow-wrap: anywhere; }
+.admin-inline-stats, .admin-impact, .cultivation-balance-preview, .admin-error, .cultivation-balance-error {
+    padding: 1rem;
+    margin: 1rem 0;
+    border-radius: .75rem;
+    background: var(--subtle);
+    font-size: .86rem;
+    line-height: 1.75;
+    overflow-wrap: anywhere;
+}
+.admin-impact { background: var(--selected); }
+.admin-impact strong { color: var(--primary); font-weight: 640; }
+.admin-impact p { margin: .25rem 0 0; }
+.admin-error, .cultivation-balance-error { margin: .5rem 0; color: var(--negative); }
+.admin-presets { display: flex; align-items: center; flex-wrap: wrap; gap: .375rem; margin: .75rem 0; }
+.admin-presets button { flex: 1; font-variant-numeric: tabular-nums; }
+.admin-presets .ant-btn[aria-pressed="true"] { border-color: var(--primary); color: var(--primary); background: var(--selected); }
+.admin-checks { display: flex; gap: .5rem 1rem; flex-wrap: wrap; margin-block: .5rem; }
+.admin-checks legend { font-size: .8rem; color: var(--muted-foreground); margin: .4rem 0; }
+.admin-matrix { display: flex; align-items: flex-start; border-bottom: 1px solid var(--border); }
+.admin-matrix > label { min-height: 44px; width: 2rem; }
+.admin-matrix details { flex: 1; min-width: 0; }
+.admin-matrix summary { min-height: 44px; padding: .7rem 0; }
+.admin-matrix summary span { float: right; font-size: .8rem; color: var(--muted-foreground); }
+.admin-stage-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: .2rem; margin-bottom: .75rem; }
+.admin-stage-pick label { min-height: 36px; }
+.cultivation-balance-owner { margin-top: 1.25rem; }
+.cultivation-balance-current { justify-content: space-between; margin: 1rem 0 .35rem; font-size: .87rem; }
+.cultivation-balance-current strong { font-size: 1.15rem; }
+.cultivation-admin-balance-modal .ant-form-item { margin-bottom: .65rem; }
+.cultivation-admin-balance-modal .admin-presets button { padding-inline: .5rem; }
+.cultivation-balance-preview { padding: .8rem 1rem; font-size: 1.05rem; text-align: center; font-weight: 610; color: var(--primary); background: var(--selected); }
+.cultivation-admin-overlay .ant-modal { max-width: calc(100vw - 1.5rem); }
+.cultivation-admin-overlay .ant-drawer-section { color: var(--foreground); }
+.cultivation-admin-overlay .ant-drawer-body { overscroll-behavior: contain; }
+.cultivation-admin-overlay .ant-drawer-footer { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+.cultivation-admin-overlay .ant-drawer-content-wrapper { max-width: 100vw; }
+.cultivation-admin-overlay .ant-drawer-header-title .ant-drawer-title { overflow-wrap: anywhere; }
+.cultivation-admin-balance-modal .ant-modal { top: clamp(1rem, 6vh, 5rem); padding-bottom: 0; }
+.cultivation-admin-balance-modal .ant-modal-container { display: flex; flex-direction: column; max-height: calc(91dvh - 1rem); overflow: hidden; }
+.cultivation-admin-balance-modal .ant-modal-body { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding-inline: .1rem; }
+.cultivation-admin-balance-modal .ant-modal-header, .cultivation-admin-balance-modal .ant-modal-footer { flex: none; }
+.admin-balance-uid { display: none; }
+@media (max-height: 760px), (max-width: 360px) {
+    .cultivation-admin-balance-modal .ant-modal-title { padding-right: 1.5rem; }
+    .admin-balance-uid { display: inline-block; margin-left: .65rem; color: var(--muted-foreground); font-size: .78rem; font-weight: 450; }
+}
+@media (max-width: 420px) {
+    .cultivation-admin-balance-modal .ant-modal-footer { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: flex-end; }
+    .cultivation-admin-balance-modal .ant-modal-footer .ant-btn { max-width: 100%; min-height: 44px; height: auto; }
+    .cultivation-admin-balance-modal .ant-modal .ant-modal-footer .ant-btn + .ant-btn { margin-inline-start: 0; }
+    .cultivation-admin-balance-modal .ant-modal-footer .ant-btn > span { white-space: normal; word-break: keep-all; }
+    .cultivation-balance-preview { text-wrap: balance; word-break: keep-all; font-size: clamp(.875rem, 4.25vw, 1.05rem); padding-inline: .6rem; }
+}
+@media (max-width: 680px) {
+    .cultivation-admin-overlay :is(.ant-drawer-header,.ant-drawer-body,.ant-drawer-footer) { padding-inline: 1rem; }
+    .admin-stage-pick label, .admin-checks label { min-height: 44px; }
+    .admin-inline-stats { padding: .85rem .6rem; gap: .4rem; }
+    .admin-inline-stats strong { font-size: .86rem; }
+    .admin-savebar { gap: .45rem; }
+    .admin-savebar span { font-size: .75rem; }
+    .cultivation-admin-balance-modal .ant-modal { top: 1rem; margin: 0 auto; }
+    .cultivation-admin-balance-modal .ant-modal-container { max-height: calc(100dvh - 2rem); padding-inline: 1rem; }
+    .admin-presets button { padding-inline: .5rem; }
+    .cultivation-admin-balance-modal .admin-presets button { flex-basis: 28%; }
+    .cultivation-admin-overlay .ant-segmented-item-label { min-height: 40px; display: grid; align-items: center; padding-inline: .25rem; }
+}
 
-    .cultivation-admin-page .announcement-admin-title-cell .ant-tag {
-        margin: 0;
-        flex: none;
-    }
+/* 运行监控和概况 */
+.cultivation-admin-dashboard { display: grid; grid-template-columns: minmax(0,1fr); gap: 1.25rem; }
+.cultivation-admin-panel { padding: 1.25rem; }
+.cultivation-admin-panel-header, .cultivation-admin-section-heading,
+.cultivation-monitoring-freshness, .cultivation-admin-panel-footnote { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+:is(.cultivation-admin-panel-header, .cultivation-admin-section-heading) { margin-bottom: 1.2rem; }
+:is(.cultivation-admin-panel-header, .cultivation-admin-section-heading) p,
+.cultivation-admin-panel-footnote, .cultivation-monitoring-freshness, .cultivation-maintenance-list p, .cultivation-admin-empty-line {
+    color: var(--muted-foreground); font-size: .815rem; line-height: 1.7; margin-top: .25rem;
+}
+.cultivation-admin-panel-footnote, .cultivation-admin-panel .cultivation-monitoring-freshness { padding-top: 1rem; border-top: 1px solid var(--border); margin-top: 1rem; }
+.cultivation-admin-panel-footnote span, .cultivation-admin-empty-line, .cultivation-admin-metric-label { display: flex; align-items: center; gap: .45rem; }
+.cultivation-admin-metric-strip { display: grid; gap: 1rem; grid-template-columns: repeat(5,minmax(0,1fr)); }
+.cultivation-overview-metrics { grid-template-columns: repeat(6,minmax(0,1fr)); padding: 1.25rem; }
+.cultivation-admin-metric-label { color: var(--muted-foreground); font-size: .84rem; }
+.cultivation-admin-metric strong { display: block; font-size: clamp(1.1rem, 1.55vw, 1.6rem); margin-top: .45rem; font-weight: 650; }
+.cultivation-admin-metric.is-danger strong { color: var(--negative); }
+.cultivation-admin-metric.is-warning strong { color: var(--primary); }
+.cultivation-admin-dashboard-grid { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(19rem,1fr); gap: 1.25rem; }
+.cultivation-admin-dashboard-grid-bottom { grid-template-columns: 1fr 1fr; align-items: start; }
+.cultivation-admin-realm-rail { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .5rem; }
+.cultivation-admin-realm-node { display: flex; align-items: center; gap: .5rem; min-height: 5rem; }
+.cultivation-admin-realm-node-badge img, .cultivation-admin-realm-node-aura img { width: 3.6rem; height: 4.15rem; object-fit: contain; }
+.cultivation-admin-realm-node-aura img { width: 3.125rem; }
+.cultivation-admin-realm-node-copy { min-width: 4rem; }
+.cultivation-admin-realm-node-copy strong, .cultivation-admin-realm-node-copy > span:last-child { display: block; overflow-wrap: anywhere; }
+.cultivation-admin-realm-node-copy > span:last-child { color: var(--muted-foreground); font-size: .73rem; }
+.cultivation-admin-realm-node-order { display: none; }
+.cultivation-admin-quick-grid { display: grid; gap: .35rem; }
+.cultivation-admin-quick-link, .cultivation-admin-pulse-row, .cultivation-audit-list > div, .cultivation-maintenance-list > div { display: flex; align-items: center; gap: .75rem; padding-block: .7rem; text-align: left; }
+.cultivation-admin-quick-link { border-radius: .65rem; padding: .6rem; }
+.cultivation-admin-quick-link:hover, .cultivation-admin-user-card:hover { background: var(--subtle); }
+.cultivation-admin-quick-icon, .cultivation-admin-pulse-icon, .cultivation-audit-icon, .cultivation-maintenance-icon { color: var(--muted-foreground); }
+.cultivation-admin-quick-link strong, .cultivation-admin-pulse-row strong { display: block; font-weight: 590; }
+.cultivation-admin-pulse-row strong { margin-top: .25rem; }
+.cultivation-admin-pulse-row small { max-width: 48%; }
+.cultivation-admin-user-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); gap: .8rem; }
+.cultivation-admin-user-card { border-radius: .7rem; padding: .65rem; text-align: left; }
+.cultivation-admin-user-card > span { display: block; margin-top: .5rem; color: var(--muted-foreground); font-size: .82rem; }
+.cultivation-log-user { color: var(--primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin-service-list details { border-top: 1px solid var(--border); }
+.admin-service-list summary { display: grid; align-items: center; grid-template-columns: minmax(8rem, 2fr) 6rem 1fr 1fr auto; gap: .6rem; padding-block: 1rem; }
+.admin-service-list summary strong { overflow-wrap: anywhere; }
+.admin-service-list summary .ant-tag { justify-self: start; }
+.admin-service-list summary::-webkit-details-marker { display: none; }
+.admin-service-list details[open] svg { transform: rotate(90deg); }
+.admin-service-list details > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem,100%), 1fr)); font-size: .86rem; gap: .65rem; padding-bottom: 1.25rem; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.admin-service-list .admin-error { grid-column: 1/-1; }
+@container (max-width: 61rem) {
+    .cultivation-admin-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+    .cultivation-admin-quick-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container (max-width: 42rem) {
+    .cultivation-admin-panel { padding: 1rem; }
+    .cultivation-admin-metric-strip { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .cultivation-admin-realm-rail { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .cultivation-admin-realm-node { gap: .125rem; }
+    .cultivation-admin-quick-grid { grid-template-columns: 1fr; }
+    .admin-service-list summary { grid-template-columns: minmax(0,1fr) auto auto; }
+    .admin-service-list summary > span:not(.ant-tag) { grid-row: 2; font-size: .8rem; color: var(--muted-foreground); }
+}
 
-    .cultivation-admin-page .announcement-admin-title-cell > span {
-        display: block;
-        margin-top: 0.3rem;
-        overflow: hidden;
-        color: #858078;
-        font-size: 0.72rem;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
+.announcement-admin-toolbar, .admin-notice, .admin-performance article {
+    display: grid;
+    gap: .75rem;
+    align-items: center;
+}
+.announcement-admin-toolbar { grid-template-columns: minmax(0, 1fr) 9rem 9rem auto; margin-bottom: 1rem; }
+.admin-notice, .admin-performance article {
+    grid-template-columns: minmax(0, 1fr) 10.25rem 11rem 10.5rem;
+    padding: 1.125rem 0;
+    border-top: 1px solid var(--border);
+    font-size: .9rem;
+}
+.announcement-admin-title-cell { min-width: 0; }
+.announcement-admin-title-cell > div, .announcement-admin-actions { display: flex; align-items: center; gap: .45rem; }
+.admin-notice .ant-tag { margin: 0; flex: none; }
+.announcement-admin-title-cell strong, .announcement-admin-title-cell > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.announcement-admin-title-cell > span { display: block; margin-top: .25rem; color: var(--muted-foreground); font-size: .825rem; }
+.announcement-admin-actions { justify-content: flex-end; }
+.announcement-admin-actions .ant-btn { min-height: 44px; padding-inline: .625rem; }
+.admin-performance article { grid-template-columns: minmax(0, 2fr) 1fr 1fr 1fr; overflow-wrap: anywhere; }
+.admin-performance article > :not(:first-child) { text-align: right; }
+.admin-performance small { display: block; padding-block: .125rem; }
+@container (max-width: 58rem) {
+    .admin-notice { grid-template-columns: minmax(0, 1fr) auto; }
+    .admin-notice > :nth-child(even) { justify-content: flex-end; }
+}
+@container (max-width: 44rem) {
+    .announcement-admin-toolbar { grid-template-columns: 1fr 1fr auto; gap: .5rem; }
+    .announcement-admin-toolbar > :first-child { grid-column: 1/-1; }
+    .admin-notice { grid-template-columns: minmax(0, 1fr); gap: .55rem; }
+    .admin-notice > :nth-child(even) { justify-content: start; }
+    .announcement-admin-actions .ant-btn { background: var(--subtle); flex: 1; }
+    .admin-performance article { grid-template-columns: repeat(3, minmax(0, 1fr)); font-size: .85rem; }
+    .admin-performance article > :first-child { grid-column: 1/-1; }
+    .admin-performance article > :not(:first-child) { text-align: left; }
+}
+@container (max-width: 22rem) {
+    .admin-performance article > :not(:first-child) { grid-column: 1/-1; display: flex; justify-content: space-between; gap: .5rem; }
+}
 
-    .cultivation-admin-page .announcement-admin-actions {
-        display: flex;
-        align-items: center;
-        gap: 0.15rem;
-    }
+.announcement-admin-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+}
 
+.announcement-admin-drawer-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.announcement-admin-drawer-footer > span {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+}
+
+.announcement-admin-drawer-footer > div {
+    display: flex;
+    flex: none;
+    gap: 0.5rem;
+}
+
+@media (min-width: 851px) {
+    .announcement-editor-drawer .admin-preview-jump { display: none; }
+}
+
+@media (max-width: 680px) {
+    .announcement-admin-drawer-footer > div .ant-btn { padding-inline: .6rem; }
     .announcement-admin-form-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.75rem;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
     }
 
     .announcement-admin-drawer-footer {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-    }
-
-    .announcement-admin-drawer-footer > span {
-        color: #8c867d;
-        font-size: 0.75rem;
+        align-items: stretch;
+        flex-direction: column;
     }
 
     .announcement-admin-drawer-footer > div {
-        display: flex;
-        flex: none;
-        gap: 0.5rem;
-    }
-
-    @media (max-width: 900px) {
-        .cultivation-admin-page .announcement-admin-toolbar {
-            grid-template-columns: minmax(0, 1fr) minmax(120px, 0.45fr) minmax(120px, 0.45fr) 2.25rem;
-        }
-    }
-
-    @media (max-width: 680px) {
-        .cultivation-admin-page .announcement-admin-toolbar {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        .cultivation-admin-page .announcement-admin-toolbar .ant-input-search {
-            grid-column: 1 / -1;
-        }
-
-        .announcement-admin-form-grid {
-            grid-template-columns: minmax(0, 1fr);
-            gap: 0;
-        }
-
-        .announcement-admin-drawer-footer {
-            align-items: stretch;
-            flex-direction: column;
-        }
-
-        .announcement-admin-drawer-footer > div {
-            justify-content: flex-end;
-        }
-    }
-}
-
-@layer components {
-    .cultivation-admin-page {
-        --cultivation-admin-accent: #d3b36d;
-        --cultivation-admin-cyan: #70c9e8;
-        --cultivation-admin-success: #75c9ae;
-        --cultivation-admin-danger: #ec8278;
-        --cultivation-admin-bg: #08111d;
-        --cultivation-admin-surface: #0d1a2a;
-        --cultivation-admin-surface-raised: #112238;
-        --cultivation-admin-sidebar: #091522;
-        --cultivation-admin-border: rgb(151 177 204 / 18%);
-        --cultivation-admin-border-strong: rgb(211 179 109 / 42%);
-        --cultivation-admin-muted: #8294aa;
-        position: relative;
-        overflow: hidden;
-        color: #e7edf5;
-        background-color: var(--cultivation-admin-bg);
-        background-image: linear-gradient(rgb(112 201 232 / 3%) 1px, transparent 1px), linear-gradient(90deg, rgb(112 201 232 / 3%) 1px, transparent 1px), linear-gradient(135deg, #0b1725 0%, #08111d 58%, #0e1b28 100%);
-        background-size:
-            88px 88px,
-            88px 88px,
-            auto;
-    }
-
-    .cultivation-admin-page::before {
-        position: absolute;
-        inset: 0 0 auto;
-        height: 15rem;
-        pointer-events: none;
-        content: "";
-        opacity: 0.15;
-        background-image: url("/images/hero-main.webp");
-        background-position: center 34%;
-        background-size: cover;
-        mask-image: linear-gradient(180deg, #000, transparent);
-    }
-
-    .cultivation-admin-shell,
-    .cultivation-admin-topbar,
-    .cultivation-admin-header,
-    .cultivation-admin-content {
-        position: relative;
-        z-index: 1;
-    }
-
-    .cultivation-admin-shell {
-        grid-template-columns: 15.5rem minmax(0, 1fr);
-    }
-
-    .cultivation-admin-sidebar {
-        padding: 1.25rem 0.75rem 0.75rem;
-        border-right-color: var(--cultivation-admin-border);
-        background: rgb(7 17 29 / 88%);
-        box-shadow: 14px 0 40px rgb(0 0 0 / 16%);
-    }
-
-    .cultivation-admin-brand {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-        min-height: 4.25rem;
-        padding: 0.25rem 0.75rem 1.125rem;
-        border-bottom-color: var(--cultivation-admin-border);
-    }
-
-    .cultivation-admin-brand-mark,
-    .cultivation-admin-context-icon {
-        display: grid;
-        flex: 0 0 auto;
-        place-items: center;
-        border: 1px solid rgb(211 179 109 / 44%);
-        color: var(--cultivation-admin-accent);
-        background: rgb(211 179 109 / 8%);
-        box-shadow: 0 0 20px rgb(211 179 109 / 8%);
-    }
-
-    .cultivation-admin-brand-mark {
-        width: 2.25rem;
-        height: 2.25rem;
-        border-radius: 0.5rem;
-    }
-
-    .cultivation-admin-brand-copy {
-        display: grid;
-        min-width: 0;
-        gap: 0.12rem;
-    }
-
-    .cultivation-admin-brand-copy p,
-    .cultivation-admin-brand-copy strong,
-    .cultivation-admin-brand-copy span {
-        overflow: hidden;
-        margin: 0;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .cultivation-admin-brand-copy p {
-        color: var(--cultivation-admin-accent);
-        font-size: 0.56rem;
-        font-weight: 700;
-        letter-spacing: 0.16em;
-    }
-
-    .cultivation-admin-brand-copy strong {
-        color: #f0f3f7;
-        font-size: 1.55rem;
-        line-height: 1.6rem;
-    }
-
-    .cultivation-admin-brand-copy span {
-        color: var(--cultivation-admin-muted);
-        font-size: 0.65rem;
-    }
-
-    .cultivation-admin-nav {
-        gap: 0.15rem;
-        padding: 1.15rem 0.15rem;
-    }
-
-    .cultivation-admin-nav-group {
-        margin: 0.45rem 0.7rem 0.3rem;
-        color: #5d738a;
-        font-size: 0.59rem;
-        font-weight: 700;
-        letter-spacing: 0.13em;
-        text-transform: uppercase;
-    }
-
-    .cultivation-admin-nav button {
-        min-height: 2.65rem;
-        padding: 0.65rem 0.75rem;
-        border-radius: 0.45rem;
-        color: #91a4b9;
-    }
-
-    .cultivation-admin-nav button:hover {
-        color: #ecf3fa;
-        background: rgb(112 201 232 / 8%);
-    }
-
-    .cultivation-admin-nav button.is-active {
-        border-color: rgb(112 201 232 / 32%);
-        color: #eef7ff;
-        background: linear-gradient(90deg, rgb(40 87 137 / 68%), rgb(25 55 89 / 38%));
-        box-shadow:
-            inset 3px 0 0 #70c9e8,
-            0 8px 20px rgb(0 0 0 / 13%);
-    }
-
-    .cultivation-admin-nav button.is-active > svg:first-child {
-        color: var(--cultivation-admin-cyan);
-    }
-
-    .cultivation-admin-sidebar-status {
-        display: flex;
-        align-items: center;
-        gap: 0.6rem;
-        margin: auto 0.35rem 0.75rem;
-        padding: 0.7rem;
-        border: 1px solid rgb(117 201 174 / 20%);
-        border-radius: 0.45rem;
-        background: rgb(117 201 174 / 5%);
-    }
-
-    .cultivation-admin-sidebar-status > div {
-        display: grid;
-        min-width: 0;
-        gap: 0.15rem;
-    }
-
-    .cultivation-admin-sidebar-status strong,
-    .cultivation-admin-sidebar-status span:last-child {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .cultivation-admin-sidebar-status strong {
-        color: #d9eee7;
-        font-size: 0.7rem;
-        font-weight: 600;
-    }
-
-    .cultivation-admin-sidebar-status span:last-child {
-        color: #6d8a89;
-        font-size: 0.62rem;
-    }
-
-    .cultivation-admin-status-dot {
-        display: inline-block;
-        width: 0.45rem;
-        height: 0.45rem;
-        flex: 0 0 auto;
-        border-radius: 999px;
-        background: var(--cultivation-admin-success);
-        box-shadow:
-            0 0 0 4px rgb(117 201 174 / 12%),
-            0 0 14px rgb(117 201 174 / 55%);
-    }
-
-    .cultivation-admin-back-link {
-        margin: 0;
-        padding: 0.8rem 0.75rem 0.25rem;
-        border-top-color: var(--cultivation-admin-border);
-        color: #70859b !important;
-    }
-
-    .cultivation-admin-back-link:hover {
-        color: #dce9f4 !important;
-    }
-
-    .cultivation-admin-workspace {
-        background: rgb(5 13 23 / 28%);
-    }
-
-    .cultivation-admin-topbar {
-        display: flex;
-        min-height: 4.25rem;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-        padding: 0.75rem 2rem;
-        border-bottom: 1px solid var(--cultivation-admin-border);
-        background: rgb(8 17 29 / 82%);
-        backdrop-filter: blur(18px);
-    }
-
-    .cultivation-admin-context,
-    .cultivation-admin-topbar-actions,
-    .cultivation-admin-operator,
-    .cultivation-admin-hero-meta,
-    .cultivation-admin-panel-footnote,
-    .cultivation-admin-pulse-row,
-    .cultivation-admin-user-card {
-        display: flex;
-        align-items: center;
-    }
-
-    .cultivation-admin-context {
-        gap: 0.65rem;
-    }
-
-    .cultivation-admin-context-icon {
-        width: 2rem;
-        height: 2rem;
-        border-radius: 0.4rem;
-    }
-
-    .cultivation-admin-context div,
-    .cultivation-admin-operator div {
-        display: grid;
-        min-width: 0;
-        gap: 0.12rem;
-    }
-
-    .cultivation-admin-context strong,
-    .cultivation-admin-operator strong {
-        color: #e7eef6;
-        font-size: 0.75rem;
-        font-weight: 600;
-    }
-
-    .cultivation-admin-context span:last-child,
-    .cultivation-admin-operator span:last-child {
-        color: var(--cultivation-admin-muted);
-        font-size: 0.62rem;
-    }
-
-    .cultivation-admin-topbar-actions {
-        gap: 0.7rem;
-    }
-
-    .cultivation-admin-command-search {
-        display: flex;
-        width: min(18rem, 30vw);
-        align-items: center;
-        gap: 0.5rem;
-        padding: 0.55rem 0.7rem;
-        border: 1px solid var(--cultivation-admin-border);
-        border-radius: 0.4rem;
-        color: #71869c;
-        background: rgb(10 25 41 / 74%);
-        font-size: 0.7rem;
-    }
-
-    .cultivation-admin-command-search span {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .cultivation-admin-command-search kbd {
-        margin-left: auto;
-        padding: 0.12rem 0.28rem;
-        border: 1px solid rgb(151 177 204 / 22%);
-        border-radius: 0.25rem;
-        color: #91a4b9;
-        font-size: 0.58rem;
-        white-space: nowrap;
-    }
-
-    .cultivation-admin-icon-button {
-        position: relative;
-        display: grid;
-        width: 2.25rem;
-        height: 2.25rem;
-        place-items: center;
-        border: 1px solid transparent;
-        border-radius: 0.4rem;
-        color: #8ca0b4;
-        background: transparent;
-        cursor: pointer;
-    }
-
-    .cultivation-admin-icon-button:hover {
-        border-color: var(--cultivation-admin-border);
-        color: #e5f3fb;
-        background: rgb(112 201 232 / 8%);
-    }
-
-    .cultivation-admin-notification-dot {
-        position: absolute;
-        top: 0.32rem;
-        right: 0.35rem;
-        width: 0.35rem;
-        height: 0.35rem;
-        border: 2px solid #08111d;
-        border-radius: 999px;
-        background: #ef8d73;
-    }
-
-    .cultivation-admin-operator {
-        gap: 0.5rem;
-        padding-left: 0.6rem;
-        border-left: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-admin-operator-avatar {
-        display: grid;
-        width: 2rem;
-        height: 2rem;
-        place-items: center;
-        border: 1px solid rgb(211 179 109 / 42%);
-        border-radius: 50%;
-        color: #f2dfb3;
-        background: rgb(211 179 109 / 14%);
-        font-size: 0.75rem;
-        font-weight: 700;
-    }
-
-    .cultivation-admin-header {
-        top: 0;
-        padding: 1.15rem 2rem 1rem;
-        border-bottom-color: var(--cultivation-admin-border);
-        background: rgb(8 17 29 / 72%);
-    }
-
-    .cultivation-admin-breadcrumb {
-        color: var(--cultivation-admin-accent);
-        font-size: 0.62rem;
-        letter-spacing: 0.14em;
-    }
-
-    .cultivation-admin-header h1 {
-        color: #edf3f8;
-        font-size: 1.4rem;
-    }
-
-    .cultivation-admin-header > div > p:last-child {
-        color: var(--cultivation-admin-muted);
-    }
-
-    .cultivation-admin-content {
-        max-width: 110rem;
-        padding: 1.35rem 2rem 3rem;
-    }
-
-    .cultivation-admin-dashboard {
-        display: grid;
-        gap: 1rem;
-    }
-
-    .cultivation-admin-dashboard-hero {
-        position: relative;
-        display: flex;
-        min-height: 9rem;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1.25rem;
-        overflow: hidden;
-        padding: 1.35rem 1.5rem 1.1rem;
-        border: 1px solid var(--cultivation-admin-border-strong);
-        border-radius: 0.55rem;
-        background: linear-gradient(110deg, rgb(17 39 64 / 88%), rgb(13 28 46 / 86%) 60%, rgb(17 36 56 / 66%));
-        box-shadow: 0 18px 50px rgb(0 0 0 / 18%);
-    }
-
-    .cultivation-admin-dashboard-hero::after {
-        position: absolute;
-        top: -4rem;
-        right: -1rem;
-        width: 18rem;
-        height: 12rem;
-        pointer-events: none;
-        content: "";
-        opacity: 0.22;
-        background-image: linear-gradient(135deg, transparent 44%, rgb(211 179 109 / 48%) 45%, transparent 46%), linear-gradient(45deg, transparent 54%, rgb(112 201 232 / 35%) 55%, transparent 56%);
-        background-size: 5rem 5rem;
-        transform: rotate(12deg);
-    }
-
-    .cultivation-admin-hero-copy,
-    .cultivation-admin-hero-actions,
-    .cultivation-admin-hero-meta {
-        position: relative;
-        z-index: 1;
-    }
-
-    .cultivation-admin-hero-copy {
-        min-width: min(100%, 30rem);
-    }
-
-    .cultivation-admin-eyebrow,
-    .cultivation-admin-panel-kicker {
-        display: flex;
-        align-items: center;
-        gap: 0.4rem;
-        margin: 0;
-        color: var(--cultivation-admin-accent);
-        font-size: 0.6rem;
-        font-weight: 700;
-        letter-spacing: 0.15em;
-    }
-
-    .cultivation-admin-hero-copy h2 {
-        margin: 0.45rem 0 0;
-        color: #f1f5f8;
-        font-size: 1.8rem;
-        font-weight: 650;
-        line-height: 1.25;
-    }
-
-    .cultivation-admin-hero-copy > p:last-child {
-        max-width: 38rem;
-        margin: 0.5rem 0 0;
-        color: #9cb0c3;
-        font-size: 0.78rem;
-        line-height: 1.55;
-    }
-
-    .cultivation-admin-hero-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-    }
-
-    .cultivation-admin-hero-meta {
-        width: 100%;
-        justify-content: space-between;
-        gap: 1rem;
-        padding-top: 0.7rem;
-        border-top: 1px solid rgb(151 177 204 / 16%);
-        color: #7890a6;
-        font-size: 0.63rem;
-    }
-
-    .cultivation-admin-hero-meta span:first-child {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5rem;
-    }
-
-    .cultivation-admin-metric-strip {
-        overflow: hidden;
-        border: 1px solid var(--cultivation-admin-border);
-        border-radius: 0.5rem;
-        background: rgb(12 28 45 / 82%);
-    }
-
-    .cultivation-admin-metric {
-        padding: 0.9rem 1rem;
-    }
-
-    .cultivation-admin-metric + .cultivation-admin-metric {
-        border-left-color: var(--cultivation-admin-border);
-    }
-
-    .cultivation-admin-metric-label {
-        display: flex;
-        align-items: center;
-        gap: 0.45rem;
-        color: #91a6ba;
-    }
-
-    .cultivation-admin-metric-label > span:last-child {
-        color: inherit;
-        font-size: 0.65rem;
-    }
-
-    .cultivation-admin-metric-icon {
-        display: grid;
-        width: 1.55rem;
-        height: 1.55rem;
-        flex: 0 0 auto;
-        place-items: center;
-        border: 1px solid rgb(112 201 232 / 24%);
-        border-radius: 0.35rem;
-        color: var(--cultivation-admin-cyan);
-        background: rgb(112 201 232 / 7%);
-    }
-
-    .cultivation-admin-metric strong {
-        margin-top: 0.4rem;
-        color: #f0f5fa;
-        font-size: 1.25rem;
-    }
-
-    .cultivation-admin-metric small {
-        display: block;
-        margin-top: 0.2rem;
-        color: #657e94;
-        font-size: 0.6rem;
-    }
-
-    .cultivation-admin-metric.is-active .cultivation-admin-metric-icon,
-    .cultivation-admin-metric.is-active strong {
-        color: var(--cultivation-admin-cyan);
-    }
-
-    .cultivation-admin-metric.is-danger .cultivation-admin-metric-icon,
-    .cultivation-admin-metric.is-danger strong {
-        color: var(--cultivation-admin-danger);
-    }
-
-    .cultivation-admin-dashboard-grid {
-        display: grid;
-        gap: 1rem;
-    }
-
-    .cultivation-admin-dashboard-grid-main {
-        grid-template-columns: minmax(0, 1.7fr) minmax(18rem, 0.8fr);
-    }
-
-    .cultivation-admin-dashboard-grid-bottom {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .cultivation-admin-panel {
-        overflow: hidden;
-        padding: 1.15rem 1.25rem;
-        border: 1px solid var(--cultivation-admin-border);
-        border-radius: 0.5rem;
-        background: linear-gradient(180deg, rgb(14 30 48 / 91%), rgb(10 23 38 / 91%));
-        box-shadow: 0 14px 32px rgb(0 0 0 / 12%);
-    }
-
-    .cultivation-admin-panel-header,
-    .cultivation-admin-section-heading {
-        margin-bottom: 1rem;
-    }
-
-    .cultivation-admin-panel-header h2,
-    .cultivation-admin-section-heading h2,
-    .cultivation-admin-section-heading h3 {
-        color: #e9f0f5;
-    }
-
-    .cultivation-admin-panel-header p,
-    .cultivation-admin-section-heading p {
-        color: #7890a6;
-    }
-
-    .cultivation-admin-panel-kicker {
-        margin-bottom: 0.3rem;
-        color: #6d9ab0;
-        font-size: 0.56rem;
-        letter-spacing: 0.12em;
-    }
-
-    .cultivation-admin-realm-panel {
-        border-color: rgb(211 179 109 / 33%);
-    }
-
-    .cultivation-admin-realm-rail {
-        display: grid;
-        min-width: 0;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.55rem;
-        padding: 0.25rem 0.05rem 0.9rem;
-    }
-
-    .cultivation-admin-realm-node {
-        position: relative;
-        display: grid;
-        min-width: 0;
-        min-height: 4.85rem;
-        grid-template-columns: 3.35rem minmax(0, 1fr) 4.65rem;
-        align-items: center;
-        gap: 0.5rem;
-        padding: 0.35rem 0.4rem 0.35rem 0.3rem;
-        border: 1px solid color-mix(in srgb, var(--realm-node-color) 28%, rgb(151 177 204 / 18%));
-        border-radius: 0.45rem;
-        background: linear-gradient(100deg, color-mix(in srgb, var(--realm-node-color) 11%, rgb(8 20 34 / 94%)), rgb(10 24 39 / 76%));
-        box-shadow: inset 0 0 18px rgb(0 0 0 / 12%);
-        overflow: hidden;
-    }
-
-    .cultivation-admin-realm-node::after {
-        position: absolute;
-        inset: 0;
-        content: "";
-        pointer-events: none;
-        background: linear-gradient(90deg, transparent 42%, rgb(255 255 255 / 3%), transparent 100%);
-    }
-
-    .cultivation-admin-realm-node-badge {
-        position: relative;
-        z-index: 1;
-        display: grid;
-        width: 3.35rem;
-        height: 4.1rem;
-        place-items: center;
-        overflow: hidden;
-        border: 1px solid color-mix(in srgb, var(--realm-node-color) 45%, rgb(151 177 204 / 18%));
-        border-radius: 0.55rem;
-        background: rgb(5 14 24 / 58%);
-    }
-
-    .cultivation-admin-realm-node-badge img,
-    .cultivation-admin-realm-node-aura img {
-        width: 100%;
-        height: 100%;
-        object-fit: contain;
-        object-position: center;
-    }
-
-    .cultivation-admin-realm-node-copy {
-        position: relative;
-        z-index: 1;
-        min-width: 0;
-    }
-
-    .cultivation-admin-realm-node-order {
-        display: block;
-        margin-bottom: 0.12rem;
-        color: color-mix(in srgb, var(--realm-node-color) 65%, #71879a 35%);
-        font-size: 0.5rem;
-        font-variant-numeric: tabular-nums;
-        letter-spacing: 0.08em;
-    }
-
-    .cultivation-admin-realm-node-aura {
-        position: relative;
-        z-index: 1;
-        display: grid;
-        width: 4.65rem;
-        height: 4.1rem;
-        place-items: center;
-        overflow: hidden;
-        opacity: 0.9;
-    }
-
-    .cultivation-admin-realm-node strong {
-        display: block;
-        overflow: hidden;
-        color: #e3ebf2;
-        font-size: 0.86rem;
-        font-weight: 600;
-        white-space: nowrap;
-        text-overflow: ellipsis;
-    }
-
-    .cultivation-admin-realm-node-copy > span:last-child {
-        display: block;
-        margin-top: 0.18rem;
-        color: #70869b;
-        font-size: 0.58rem;
-        white-space: nowrap;
-    }
-
-    .cultivation-admin-panel-footnote {
-        justify-content: space-between;
-        gap: 1rem;
-        padding-top: 0.8rem;
-        border-top: 1px solid var(--cultivation-admin-border);
-        color: #70879d;
-        font-size: 0.62rem;
-    }
-
-    .cultivation-admin-panel-footnote span:first-child {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.35rem;
-        color: var(--cultivation-admin-success);
-    }
-
-    .cultivation-admin-quick-grid {
-        display: grid;
-        gap: 0.55rem;
-    }
-
-    .cultivation-admin-quick-link {
-        display: flex;
-        width: 100%;
-        min-width: 0;
-        align-items: center;
-        gap: 0.65rem;
-        padding: 0.7rem;
-        border: 1px solid rgb(151 177 204 / 13%);
-        border-radius: 0.4rem;
-        color: #8fa5b9;
-        background: rgb(8 20 34 / 45%);
-        text-align: left;
-        cursor: pointer;
-        transition:
-            border-color 160ms ease,
-            background-color 160ms ease,
-            transform 160ms ease;
-    }
-
-    .cultivation-admin-quick-link:hover {
-        border-color: rgb(112 201 232 / 36%);
-        background: rgb(25 55 86 / 48%);
-        transform: translateY(-1px);
-    }
-
-    .cultivation-admin-quick-icon {
-        display: grid;
-        width: 2rem;
-        height: 2rem;
-        flex: 0 0 auto;
-        place-items: center;
-        border: 1px solid rgb(211 179 109 / 28%);
-        border-radius: 0.35rem;
-        color: var(--cultivation-admin-accent);
-        background: rgb(211 179 109 / 7%);
-    }
-
-    .cultivation-admin-quick-link > span:nth-child(2) {
-        display: grid;
-        gap: 0.15rem;
-    }
-
-    .cultivation-admin-quick-link strong {
-        color: #e2ebf2;
-        font-size: 0.75rem;
-        font-weight: 600;
-    }
-
-    .cultivation-admin-quick-link small {
-        color: #71889d;
-        font-size: 0.6rem;
-    }
-
-    .cultivation-admin-quick-link > svg:last-child {
-        color: #5c7790;
-    }
-
-    .cultivation-admin-pulse-list {
-        display: grid;
-    }
-
-    .cultivation-admin-pulse-row {
-        min-width: 0;
-        gap: 0.7rem;
-        padding: 0.72rem 0;
-        border-bottom: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-admin-pulse-row:last-child {
-        border-bottom: 0;
-    }
-
-    .cultivation-admin-pulse-icon {
-        display: grid;
-        width: 2rem;
-        height: 2rem;
-        flex: 0 0 auto;
-        place-items: center;
-        border: 1px solid rgb(112 201 232 / 22%);
-        border-radius: 50%;
-        color: var(--cultivation-admin-cyan);
-        background: rgb(112 201 232 / 7%);
-    }
-
-    .cultivation-admin-pulse-row > div {
-        display: grid;
-        min-width: 0;
-        gap: 0.15rem;
-    }
-
-    .cultivation-admin-pulse-row > div > span {
-        color: #7790a5;
-        font-size: 0.62rem;
-    }
-
-    .cultivation-admin-pulse-row strong {
-        color: #e7eff5;
-        font-size: 0.78rem;
-        font-weight: 600;
-    }
-
-    .cultivation-admin-pulse-row small {
-        max-width: 9rem;
-        color: #6d8398;
-        font-size: 0.6rem;
-        text-align: right;
-    }
-
-    .cultivation-admin-pulse-row.is-good .cultivation-admin-pulse-icon {
-        border-color: rgb(117 201 174 / 25%);
-        color: var(--cultivation-admin-success);
-        background: rgb(117 201 174 / 7%);
-    }
-
-    .cultivation-admin-pulse-row.is-warning .cultivation-admin-pulse-icon {
-        border-color: rgb(236 130 120 / 25%);
-        color: var(--cultivation-admin-danger);
-        background: rgb(236 130 120 / 7%);
-    }
-
-    .cultivation-admin-user-strip {
-        display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-        gap: 0.55rem;
-    }
-
-    .cultivation-admin-user-card {
-        min-width: 0;
-        justify-content: space-between;
-        gap: 0.65rem;
-        padding: 0.7rem;
-        border: 1px solid rgb(151 177 204 / 13%);
-        border-radius: 0.4rem;
-        background: rgb(8 20 34 / 42%);
-    }
-
-    .cultivation-admin-user-card .cultivation-user-identity {
-        min-width: 0;
-    }
-
-    .cultivation-admin-user-card .cultivation-realm-badge {
-        padding: 0.18rem 0.35rem;
-        font-size: 0.59rem;
-        line-height: 1rem;
-    }
-
-    .cultivation-admin-user-card .cultivation-realm-symbol {
-        width: 1.3rem;
-        height: 1.3rem;
-    }
-
-    .cultivation-admin-user-card .cultivation-realm-symbol svg {
-        width: 0.8rem;
-        height: 0.8rem;
-    }
-
-    @media (max-width: 1200px) {
-        .cultivation-admin-user-strip {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
-    }
-
-    @media (max-width: 1024px) {
-        .cultivation-admin-shell {
-            grid-template-columns: minmax(0, 1fr);
-        }
-
-        .cultivation-admin-sidebar {
-            display: none;
-        }
-
-        .cultivation-admin-topbar {
-            padding-inline: 1rem;
-        }
-
-        .cultivation-admin-header {
-            padding-inline: 1rem;
-        }
-
-        .cultivation-admin-content {
-            padding-inline: 1rem;
-        }
-
-        .cultivation-admin-mobile-nav {
-            display: block;
-            margin-bottom: 0.75rem;
-        }
-
-        .cultivation-admin-dashboard-grid-main,
-        .cultivation-admin-dashboard-grid-bottom {
-            grid-template-columns: minmax(0, 1fr);
-        }
-    }
-
-    @media (max-width: 680px) {
-        .cultivation-admin-topbar {
-            align-items: flex-start;
-            flex-direction: column;
-        }
-
-        .cultivation-admin-topbar-actions {
-            width: 100%;
-        }
-
-        .cultivation-admin-command-search {
-            width: auto;
-            flex: 1;
-        }
-
-        .cultivation-admin-operator div {
-            display: none;
-        }
-
-        .cultivation-admin-dashboard-hero {
-            align-items: flex-start;
-            flex-direction: column;
-        }
-
-        .cultivation-admin-hero-copy {
-            min-width: 0;
-        }
-
-        .cultivation-admin-hero-copy h2 {
-            font-size: 1.45rem;
-        }
-
-        .cultivation-admin-hero-meta,
-        .cultivation-admin-panel-footnote {
-            align-items: flex-start;
-            flex-direction: column;
-        }
-
-        .cultivation-overview-metrics {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        .cultivation-overview-metrics .cultivation-admin-metric:nth-child(odd) {
-            border-left: 0;
-        }
-
-        .cultivation-overview-metrics .cultivation-admin-metric:nth-child(n + 3) {
-            border-top: 1px solid var(--cultivation-admin-border);
-        }
-
-        .cultivation-admin-user-strip {
-            grid-template-columns: minmax(0, 1fr);
-        }
-    }
-}
-
-@layer components {
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item {
-        min-height: 5.15rem;
-        gap: 0.65rem;
-        padding: 0.78rem 0.7rem 0.78rem 0.4rem;
-        overflow: hidden;
-        isolation: isolate;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item > :not(.cultivation-realm-art) {
-        position: relative;
-        z-index: 1;
-    }
-
-    .cultivation-admin-page .cultivation-realm-art {
-        position: absolute;
-        inset: 0;
-        z-index: 0;
-        overflow: hidden;
-        border-radius: inherit;
-        opacity: 0.24;
-        pointer-events: none;
-        transition:
-            opacity 180ms ease,
-            transform 280ms ease;
-    }
-
-    .cultivation-admin-page .cultivation-realm-art::before,
-    .cultivation-admin-page .cultivation-realm-art::after {
-        position: absolute;
-        inset: 0;
-        z-index: 1;
-        content: "";
-        pointer-events: none;
-    }
-
-    .cultivation-admin-page .cultivation-realm-art::before {
-        background: linear-gradient(90deg, rgb(8 20 34 / 100%) 0%, rgb(8 20 34 / 94%) 28%, rgb(8 20 34 / 56%) 68%, rgb(8 20 34 / 30%) 100%);
-    }
-
-    .cultivation-admin-page .cultivation-realm-art::after {
-        background: linear-gradient(180deg, rgb(5 14 24 / 22%), transparent 46%, rgb(5 14 24 / 44%));
-    }
-
-    .cultivation-admin-page .cultivation-realm-art img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        object-position: 75% center;
-        filter: saturate(1.12) contrast(1.06);
-        transform: scale(1.08);
-        transition: transform 420ms ease;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item:hover .cultivation-realm-art,
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item.is-active .cultivation-realm-art {
-        opacity: 0.38;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item:hover .cultivation-realm-art img,
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item.is-active .cultivation-realm-art img {
-        transform: scale(1.13);
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item.is-active {
-        background: linear-gradient(90deg, color-mix(in srgb, var(--cultivation-admin-accent) 18%, rgb(9 25 41 / 94%)), rgb(12 28 46 / 68%));
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item.is-active .cultivation-realm-name {
-        color: color-mix(in srgb, var(--cultivation-admin-accent) 72%, white 28%);
-        text-shadow: 0 0 16px color-mix(in srgb, var(--cultivation-admin-accent) 28%, transparent);
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items .cultivation-realm-name {
-        font-size: 0.96rem;
-        line-height: 1.35rem;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items .cultivation-realm-symbol {
-        width: 2.75rem;
-        height: 2.75rem;
-        flex-basis: 2.75rem;
-        border-radius: 0.8rem;
-        background: color-mix(in srgb, var(--cultivation-admin-accent) 15%, rgb(7 20 34 / 88%));
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items .cultivation-realm-item.is-active .cultivation-realm-symbol {
-        background: color-mix(in srgb, var(--cultivation-admin-accent) 26%, rgb(7 20 34 / 88%));
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item:focus-visible {
-        outline: 2px solid color-mix(in srgb, var(--cultivation-admin-accent) 82%, white 18%);
-        outline-offset: 2px;
-    }
-
-    @media (max-width: 1024px) {
-        .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item {
-            width: 15.5rem;
-            min-height: 4.9rem;
-        }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        .cultivation-admin-page .cultivation-realm-art,
-        .cultivation-admin-page .cultivation-realm-art img {
-            transition: none;
-        }
-    }
-}
-
-@layer components {
-    .cultivation-admin-page {
-        --cultivation-admin-accent: #c7aa72;
-        --cultivation-admin-sidebar: color-mix(in srgb, var(--background) 92%, #171717 8%);
-        --cultivation-admin-subtle: color-mix(in srgb, var(--card) 82%, var(--foreground) 3%);
-        --cultivation-admin-hover: color-mix(in srgb, var(--card) 88%, var(--foreground) 7%);
-        --cultivation-admin-border: color-mix(in srgb, var(--border) 82%, transparent);
-        color: var(--foreground);
-    }
-
-    .cultivation-admin-shell {
-        display: grid;
-        width: 100%;
-        height: 100%;
-        min-height: 0;
-        grid-template-columns: 13.5rem minmax(0, 1fr);
-    }
-
-    .cultivation-admin-sidebar {
-        display: flex;
-        min-height: 0;
-        flex-direction: column;
-        padding: 1.5rem 1rem 1rem;
-        border-right: 1px solid var(--cultivation-admin-border);
-        background: var(--cultivation-admin-sidebar);
-    }
-
-    .cultivation-admin-brand {
-        padding: 0 0.625rem 1.5rem;
-        border-bottom: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-admin-brand p,
-    .cultivation-admin-breadcrumb {
-        margin: 0;
-        color: var(--muted-foreground);
-        font-size: 0.6875rem;
-        font-weight: 600;
-        line-height: 1rem;
-        letter-spacing: 0.08em;
-    }
-
-    .cultivation-admin-brand div {
-        margin-top: 0.5rem;
-        color: var(--foreground);
-        font-size: 1.75rem;
-        line-height: 2rem;
-    }
-
-    .cultivation-admin-nav {
-        display: grid;
-        gap: 0.25rem;
-        padding: 1rem 0;
-    }
-
-    .cultivation-admin-nav button {
-        display: flex;
-        width: 100%;
-        min-height: 2.5rem;
-        align-items: center;
-        gap: 0.625rem;
-        padding: 0.625rem 0.75rem;
-        border: 1px solid transparent;
-        border-radius: 0.375rem;
-        color: var(--muted-foreground);
-        background: transparent;
-        font-size: 0.8125rem;
-        font-weight: 500;
-        text-align: left;
-        cursor: pointer;
-        touch-action: manipulation;
-        transition:
-            color 160ms ease,
-            border-color 160ms ease,
-            background-color 160ms ease;
-    }
-
-    .cultivation-admin-nav button:hover {
-        color: var(--foreground);
-        background: var(--cultivation-admin-hover);
-    }
-
-    .cultivation-admin-nav button.is-active {
-        border-color: color-mix(in srgb, var(--cultivation-admin-accent) 28%, var(--cultivation-admin-border));
-        color: var(--foreground);
-        background: color-mix(in srgb, var(--cultivation-admin-accent) 9%, var(--cultivation-admin-subtle));
-    }
-
-    .cultivation-admin-nav button.is-active > svg:first-child {
-        color: var(--cultivation-admin-accent);
-    }
-
-    .cultivation-admin-back-link {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5rem;
-        margin-top: auto;
-        padding: 0.75rem;
-        border-top: 1px solid var(--cultivation-admin-border);
-        color: var(--muted-foreground) !important;
-        font-size: 0.8125rem;
-        text-decoration: none;
-        transition: color 160ms ease;
-    }
-
-    .cultivation-admin-back-link:hover {
-        color: var(--foreground) !important;
-    }
-
-    .cultivation-admin-workspace {
-        min-width: 0;
-        min-height: 0;
-        overflow-y: auto;
-        overscroll-behavior: contain;
-    }
-
-    .cultivation-admin-header {
-        position: sticky;
-        z-index: 4;
-        top: 0;
-        padding: 1.5rem 2rem 1.25rem;
-        border-bottom: 1px solid var(--cultivation-admin-border);
-        background: color-mix(in srgb, var(--background) 93%, transparent);
-        backdrop-filter: blur(16px);
-    }
-
-    .cultivation-admin-header h1 {
-        margin: 0.375rem 0 0;
-        color: var(--foreground);
-        font-size: 1.5rem;
-        font-weight: 650;
-        line-height: 2rem;
-        text-wrap: balance;
-    }
-
-    .cultivation-admin-header > div > p:last-child {
-        max-width: 48rem;
-        margin: 0.25rem 0 0;
-        color: var(--muted-foreground);
-        font-size: 0.8125rem;
-        line-height: 1.35rem;
-        text-wrap: pretty;
-    }
-
-    .cultivation-admin-mobile-nav {
-        display: none;
-        margin-bottom: 1rem;
-    }
-
-    .cultivation-admin-mobile-nav .ant-select {
-        width: min(100%, 20rem);
-    }
-
-    .cultivation-admin-content {
-        width: 100%;
-        max-width: 100rem;
-        margin: 0 auto;
-        padding: 1.75rem 2rem 3rem;
-    }
-
-    .cultivation-admin-panel {
-        min-width: 0;
-    }
-
-    .cultivation-admin-panel-header,
-    .cultivation-admin-section-heading {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-        margin-bottom: 1.125rem;
-    }
-
-    .cultivation-admin-toolbar {
-        display: flex;
-        flex: 0 0 auto;
-        align-items: center;
-        gap: 0.5rem;
-    }
-
-    .cultivation-admin-panel-header h2,
-    .cultivation-admin-section-heading h2,
-    .cultivation-admin-section-heading h3 {
-        margin: 0;
-        color: var(--foreground);
-        font-size: 1rem;
-        font-weight: 600;
-        line-height: 1.5rem;
-    }
-
-    .cultivation-admin-panel-header p,
-    .cultivation-admin-section-heading p,
-    .cultivation-drawer-intro {
-        margin: 0.25rem 0 0;
-        color: var(--muted-foreground);
-        font-size: 0.8125rem;
-        line-height: 1.4rem;
-    }
-
-    .cultivation-admin-section {
-        min-width: 0;
-        padding-top: 2rem;
-        border-top: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-admin-loading {
-        padding: 4rem 1rem;
-        color: var(--muted-foreground);
-        font-size: 0.875rem;
-        text-align: center;
-    }
-
-    .cultivation-admin-metric-strip {
-        display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-        border-top: 1px solid var(--cultivation-admin-border);
-        border-bottom: 1px solid var(--cultivation-admin-border);
-        background: var(--cultivation-admin-subtle);
-    }
-
-    .cultivation-overview-metrics {
-        grid-template-columns: repeat(6, minmax(0, 1fr));
-    }
-
-    .cultivation-admin-metric {
-        min-width: 0;
-        padding: 1rem 1.125rem;
-    }
-
-    .cultivation-admin-metric + .cultivation-admin-metric {
-        border-left: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-admin-metric span {
-        display: block;
-        overflow: hidden;
-        color: var(--muted-foreground);
-        font-size: 0.6875rem;
-        line-height: 1rem;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .cultivation-admin-metric strong {
-        display: block;
-        min-width: 0;
-        overflow: hidden;
-        margin-top: 0.375rem;
-        color: var(--foreground);
-        font-size: 1.125rem;
-        font-variant-numeric: tabular-nums;
-        font-weight: 650;
-        line-height: 1.5rem;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .cultivation-admin-metric.is-active strong {
-        color: #60a5fa;
-    }
-
-    .cultivation-admin-metric.is-warning strong {
-        color: #d6a447;
-    }
-
-    .cultivation-admin-metric.is-danger strong {
-        color: #ef6f6c;
-    }
-
-    .cultivation-overview-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 3rem;
-    }
-
-    .cultivation-overview-grid > section,
-    .cultivation-maintenance-list {
-        padding-top: 1.25rem;
-        border-top: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-attention-list,
-    .cultivation-audit-list,
-    .cultivation-maintenance-list {
-        display: grid;
-    }
-
-    .cultivation-attention-list > div,
-    .cultivation-audit-list > div,
-    .cultivation-maintenance-list > div {
-        display: flex;
-        min-width: 0;
-        align-items: center;
-        gap: 0.75rem;
-        min-height: 3.75rem;
-        padding: 0.75rem 0;
-        border-bottom: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-attention-list > div:last-child,
-    .cultivation-audit-list > div:last-child,
-    .cultivation-maintenance-list > div:last-child {
-        border-bottom: 0;
-    }
-
-    .cultivation-attention-indicator {
-        width: 0.375rem;
-        height: 0.375rem;
-        flex: 0 0 auto;
-        border-radius: 999px;
-        background: var(--muted-foreground);
-    }
-
-    .cultivation-attention-indicator.is-warning {
-        background: #d6a447;
-        box-shadow: 0 0 0 4px rgb(214 164 71 / 10%);
-    }
-
-    .cultivation-attention-indicator.is-danger {
-        background: #ef6f6c;
-        box-shadow: 0 0 0 4px rgb(239 111 108 / 10%);
-    }
-
-    .cultivation-audit-icon,
-    .cultivation-maintenance-icon {
-        display: grid;
-        width: 2rem;
-        height: 2rem;
-        flex: 0 0 auto;
-        place-items: center;
-        border: 1px solid var(--cultivation-admin-border);
-        border-radius: 0.375rem;
-        color: var(--muted-foreground);
-        background: var(--cultivation-admin-subtle);
-    }
-
-    .cultivation-maintenance-list p {
-        margin: 0.25rem 0 0;
-        color: var(--muted-foreground);
-        font-size: 0.75rem;
-        line-height: 1.25rem;
-    }
-
-    .cultivation-admin-empty-line {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        min-height: 4rem;
-        color: var(--muted-foreground);
-        font-size: 0.8125rem;
-    }
-
-    .cultivation-admin-table .ant-table {
-        background: transparent;
-    }
-
-    .cultivation-admin-table .ant-table-container {
-        border-top: 1px solid var(--cultivation-admin-border);
-        border-bottom: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-admin-table .ant-table-thead > tr > th {
-        padding-top: 0.6875rem;
-        padding-bottom: 0.6875rem;
-        color: var(--muted-foreground);
-        background: transparent;
-        border-bottom-color: var(--cultivation-admin-border);
-        font-size: 0.75rem;
-        font-weight: 600;
-    }
-
-    .cultivation-admin-table .ant-table-tbody > tr > td {
-        padding-top: 0.8125rem;
-        padding-bottom: 0.8125rem;
-        border-bottom-color: var(--cultivation-admin-border);
-        background: transparent;
-        font-size: 0.8125rem;
-    }
-
-    .cultivation-admin-table .ant-table-tbody > tr:last-child > td {
-        border-bottom: 0;
-    }
-
-    .cultivation-admin-table .ant-table-tbody > tr.ant-table-row:hover > td,
-    .cultivation-admin-table .ant-table-cell-fix-right {
-        background: var(--cultivation-admin-hover);
-    }
-
-    .cultivation-admin-table .ant-pagination {
-        margin-top: 1rem;
-    }
-
-    .cultivation-admin-clickable-row {
-        cursor: pointer;
-    }
-
-    .cultivation-admin-clickable-row:focus-visible > td {
-        outline: 2px solid color-mix(in srgb, var(--cultivation-admin-accent) 72%, white 12%);
-        outline-offset: -2px;
-    }
-
-    .cultivation-count {
-        font-variant-numeric: tabular-nums;
-    }
-
-    .cultivation-user-identity {
-        display: flex;
-        min-width: 0;
-        align-items: center;
-        gap: 0.625rem;
-    }
-
-    .cultivation-user-avatar {
-        position: relative;
-        display: grid;
-        width: 2rem;
-        height: 2rem;
-        flex: 0 0 auto;
-        overflow: hidden;
-        place-items: center;
-        border: 1px solid var(--border);
-        border-radius: 50%;
-        color: var(--muted-foreground);
-        background: color-mix(in srgb, var(--card) 86%, var(--foreground) 14%);
-        font-size: 0.75rem;
-        font-weight: 600;
-    }
-
-    .cultivation-user-avatar img {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-    }
-
-    .cultivation-user-identity.is-large .cultivation-user-avatar {
-        width: 2.5rem;
-        height: 2.5rem;
-        font-size: 0.875rem;
-    }
-
-    .cultivation-realm-badge {
-        display: inline-flex;
-        max-width: 100%;
-        align-items: center;
-        gap: 0.375rem;
-        padding: 0.25rem 0.5rem;
-        border: 1px solid color-mix(in srgb, var(--cultivation-admin-accent) 42%, transparent);
-        border-radius: 0.375rem;
-        color: var(--cultivation-admin-accent);
-        background: color-mix(in srgb, var(--cultivation-admin-accent) 8%, transparent);
-        font-size: 0.8125rem;
-        line-height: 1.25rem;
-    }
-
-    .cultivation-realm-symbol {
-        display: grid;
-        width: 2rem;
-        height: 2rem;
-        flex: 0 0 auto;
-        place-items: center;
-        border: 1px solid color-mix(in srgb, var(--cultivation-admin-accent) 36%, transparent);
-        border-radius: 0.375rem;
-        color: var(--cultivation-admin-accent);
-        background: color-mix(in srgb, var(--cultivation-admin-accent) 8%, transparent);
-    }
-
-    .cultivation-quota-realm-badge {
-        display: grid;
-        width: 3.25rem;
-        height: 3.25rem;
-        flex: 0 0 auto;
-        place-items: center;
-        overflow: hidden;
-        border: 1px solid color-mix(in srgb, var(--cultivation-admin-accent) 34%, var(--cultivation-admin-border));
-        border-radius: 0.55rem;
-        background: color-mix(in srgb, var(--cultivation-admin-accent) 8%, rgb(7 18 30 / 88%));
-        box-shadow: inset 0 0 16px rgb(0 0 0 / 18%);
-        transition:
-            border-color 160ms ease,
-            box-shadow 160ms ease;
-    }
-
-    .cultivation-quota-realm-badge img {
-        width: 100%;
-        height: 100%;
-        object-fit: contain;
-        object-position: center;
-    }
-
-    .cultivation-admin-table .ant-table-tbody > tr:hover .cultivation-quota-realm-badge {
-        border-color: color-mix(in srgb, var(--cultivation-admin-accent) 68%, white 8%);
-        box-shadow:
-            inset 0 0 16px rgb(0 0 0 / 14%),
-            0 0 18px color-mix(in srgb, var(--cultivation-admin-accent) 14%, transparent);
-    }
-
-    .cultivation-progress-cell {
-        min-width: 8rem;
-    }
-
-    .cultivation-progress-track {
-        position: relative;
-        height: 0.1875rem;
-        overflow: hidden;
-        margin-top: 0.5rem;
-        border-radius: 999px;
-        background: color-mix(in srgb, var(--muted-foreground) 16%, transparent);
-    }
-
-    .cultivation-progress-track > span {
-        position: absolute;
-        inset: 0;
-        transform-origin: left center;
-        border-radius: inherit;
-        background: var(--cultivation-admin-accent);
-        transition: transform 180ms ease;
-    }
-
-    .cultivation-rules-layout {
-        display: grid;
-        min-height: 38rem;
-        overflow: hidden;
-        grid-template-columns: 15rem minmax(0, 1fr);
-        border-top: 1px solid var(--cultivation-admin-border);
-        border-bottom: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-realm-list {
-        min-width: 0;
-        padding: 1rem;
-        border-right: 1px solid var(--cultivation-admin-border);
-        background: color-mix(in srgb, var(--cultivation-admin-sidebar) 72%, transparent);
-    }
-
-    .cultivation-realm-list-heading {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 0 0.5rem 0.75rem;
-        color: var(--muted-foreground);
-        font-size: 0.6875rem;
-        font-weight: 600;
-    }
-
-    .cultivation-realm-list-heading span:last-child {
-        font-variant-numeric: tabular-nums;
-    }
-
-    .cultivation-realm-list-items {
-        display: grid;
-        gap: 0.25rem;
-    }
-
-    .cultivation-realm-list-items button {
-        display: flex;
-        width: 100%;
-        min-width: 0;
-        align-items: center;
-        gap: 0.625rem;
-        padding: 0.625rem;
-        border: 1px solid transparent;
-        border-radius: 0.375rem;
-        color: var(--muted-foreground);
-        background: transparent;
-        font-size: 0.8125rem;
-        text-align: left;
-        cursor: pointer;
-        transition:
-            color 160ms ease,
-            border-color 160ms ease,
-            background-color 160ms ease;
-    }
-
-    .cultivation-realm-list-items button:hover,
-    .cultivation-realm-list-items button.is-active {
-        color: var(--foreground);
-        background: var(--cultivation-admin-hover);
-    }
-
-    .cultivation-realm-list-items button.is-active {
-        border-color: color-mix(in srgb, var(--cultivation-admin-accent) 32%, var(--cultivation-admin-border));
-    }
-
-    .cultivation-realm-state {
-        width: 0.375rem;
-        height: 0.375rem;
-        flex: 0 0 auto;
-        border-radius: 999px;
-        background: var(--muted-foreground);
-    }
-
-    .cultivation-realm-state.is-enabled {
-        background: #52a67a;
-    }
-
-    .cultivation-rule-workspace {
-        min-width: 0;
-        padding: 1.5rem;
-    }
-
-    .cultivation-rule-heading {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-        margin-bottom: 1.25rem;
-    }
-
-    .cultivation-rule-metrics {
-        margin-bottom: 2rem;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-
-    .cultivation-drawer-identity {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-        padding: 0;
-    }
-
-    .cultivation-drawer-user-summary {
-        padding-bottom: 1.25rem;
-        border-bottom: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-drawer-metrics {
-        display: grid;
-        margin-top: 1rem;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        border-top: 1px solid var(--cultivation-admin-border);
-        border-bottom: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-drawer-metrics .cultivation-admin-metric {
-        padding: 0.75rem;
-    }
-
-    .cultivation-drawer-footer {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-        color: var(--muted-foreground);
-        font-size: 0.75rem;
-    }
-
-    .cultivation-form-section {
-        padding: 1.5rem 0;
-        border-bottom: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-form-section:last-child {
-        border-bottom: 0;
-    }
-
-    .cultivation-form-section-heading {
-        margin-bottom: 1rem;
-    }
-
-    .cultivation-form-section-heading h3 {
-        margin: 0;
-        color: var(--foreground);
-        font-size: 0.875rem;
-        font-weight: 650;
-        line-height: 1.25rem;
-    }
-
-    .cultivation-form-section-heading p {
-        margin: 0.25rem 0 0;
-        color: var(--muted-foreground);
-        font-size: 0.75rem;
-        line-height: 1.25rem;
-    }
-
-    .cultivation-realm-preview {
-        display: flex;
-        align-items: center;
-        gap: 0.625rem;
-        margin: -0.25rem 0 0;
-        padding: 0.75rem;
-        border: 1px solid color-mix(in srgb, var(--cultivation-admin-accent) 36%, var(--border));
-        border-radius: 0.5rem;
-        color: var(--cultivation-admin-accent);
-        background: color-mix(in srgb, var(--cultivation-admin-accent) 7%, transparent);
-        font-size: 0.875rem;
-        font-weight: 600;
-    }
-
-    .cultivation-capability-group + .cultivation-capability-group {
-        padding-top: 1.5rem;
-        border-top: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-capability-group h4 {
-        margin: 0 0 0.375rem;
-        color: var(--muted-foreground);
-        font-size: 0.75rem;
-        font-weight: 600;
-        line-height: 1.25rem;
-    }
-
-    .cultivation-capability-row {
-        display: flex;
-        min-width: 0;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-        padding: 0.875rem 0;
-        border-bottom: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-records-toolbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-        margin-bottom: 1.75rem;
-        padding-bottom: 1rem;
-        border-bottom: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-records-segmented {
-        min-width: 0;
-        overflow-x: auto;
-        padding-bottom: 0.125rem;
-    }
-
-    .cultivation-records-segmented .ant-segmented {
-        min-width: max-content;
-    }
-
-    .cultivation-records-heading {
-        margin-bottom: 0.75rem;
-    }
-
-    .cultivation-admin-log-table .ant-table-tbody > tr > td {
-        cursor: pointer;
-    }
-
-    .cultivation-record-details .ant-descriptions-item-label {
-        width: 8.5rem;
-        color: var(--muted-foreground);
-        font-size: 0.75rem;
-    }
-
-    .cultivation-record-details .ant-descriptions-item-content {
-        color: var(--foreground);
-        font-size: 0.8125rem;
-    }
-
-    .cultivation-log-user {
-        max-width: 100%;
-        overflow: hidden;
-        padding: 0;
-        color: var(--foreground);
-        background: transparent;
-        border: 0;
-        font: inherit;
-        text-align: left;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        cursor: pointer;
-    }
-
-    .cultivation-log-user:hover {
-        color: var(--primary);
-    }
-
-    .cultivation-log-user:focus-visible {
-        outline: 2px solid var(--primary);
-        outline-offset: 2px;
-    }
-
-    .cultivation-admin-page .ant-btn:focus-visible,
-    .cultivation-admin-page .ant-switch:focus-visible,
-    .cultivation-admin-page .ant-select-focused .ant-select-selector,
-    .cultivation-admin-page .ant-input:focus,
-    .cultivation-admin-page .ant-input-number-focused {
-        outline: 2px solid color-mix(in srgb, var(--foreground) 52%, transparent);
-        outline-offset: 2px;
-        box-shadow: none;
-    }
-
-    .cultivation-admin-nav button:focus-visible,
-    .cultivation-realm-list-items button:focus-visible,
-    .cultivation-admin-back-link:focus-visible {
-        outline: 2px solid color-mix(in srgb, var(--cultivation-admin-accent) 72%, white 10%);
-        outline-offset: 2px;
-    }
-
-    .cultivation-admin-drawer .ant-drawer-body {
-        overscroll-behavior: contain;
-    }
-
-    @media (max-width: 1024px) {
-        .cultivation-admin-shell {
-            grid-template-columns: minmax(0, 1fr);
-        }
-
-        .cultivation-admin-sidebar {
-            display: none;
-        }
-
-        .cultivation-admin-mobile-nav {
-            display: block;
-        }
-
-        .cultivation-rules-layout {
-            grid-template-columns: minmax(0, 1fr);
-        }
-
-        .cultivation-realm-list {
-            overflow-x: auto;
-            padding: 0.75rem;
-            border-right: 0;
-            border-bottom: 1px solid var(--cultivation-admin-border);
-        }
-
-        .cultivation-realm-list-heading {
-            display: none;
-        }
-
-        .cultivation-realm-list-items {
-            display: flex;
-            width: max-content;
-        }
-
-        .cultivation-realm-list-items button {
-            width: 12rem;
-        }
-    }
-
-    @media (max-width: 640px) {
-        .cultivation-admin-panel-header,
-        .cultivation-admin-section-heading,
-        .cultivation-rule-heading,
-        .cultivation-records-toolbar,
-        .cultivation-drawer-footer {
-            align-items: flex-start;
-            flex-direction: column;
-        }
-
-        .cultivation-admin-header {
-            padding: 1rem;
-        }
-
-        .cultivation-admin-header h1 {
-            font-size: 1.25rem;
-            line-height: 1.75rem;
-        }
-
-        .cultivation-admin-content {
-            padding: 1.25rem 1rem 2.5rem;
-        }
-
-        .cultivation-admin-panel-header .ant-input-search {
-            width: 100%;
-        }
-
-        .cultivation-admin-toolbar {
-            width: 100%;
-            flex-wrap: wrap;
-        }
-
-        .cultivation-overview-grid {
-            grid-template-columns: minmax(0, 1fr);
-            gap: 2rem;
-        }
-
-        .cultivation-admin-metric-strip,
-        .cultivation-overview-metrics,
-        .cultivation-rule-metrics {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        .cultivation-admin-metric:nth-child(odd) {
-            border-left: 0;
-        }
-
-        .cultivation-admin-metric:nth-child(n + 3) {
-            border-top: 1px solid var(--cultivation-admin-border);
-        }
-
-        .cultivation-rule-workspace {
-            padding: 1rem;
-        }
-
-        .cultivation-rule-heading > div:last-child,
-        .cultivation-rule-heading .ant-btn {
-            width: 100%;
-        }
-
-        .cultivation-records-toolbar .ant-select {
-            width: 100% !important;
-        }
-
-        .cultivation-drawer-metrics {
-            grid-template-columns: minmax(0, 1fr);
-        }
-
-        .cultivation-drawer-metrics .cultivation-admin-metric + .cultivation-admin-metric {
-            border-top: 1px solid var(--cultivation-admin-border);
-            border-left: 0;
-        }
-
-        .cultivation-drawer-footer > div {
-            width: 100%;
-        }
-
-        .cultivation-drawer-footer .ant-btn {
-            flex: 1 1 0;
-        }
-
-        .cultivation-admin-drawer .ant-drawer-content-wrapper {
-            width: 100vw !important;
-        }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        .cultivation-admin-page *,
-        .cultivation-admin-drawer * {
-            scroll-behavior: auto !important;
-            transition-duration: 0.01ms !important;
-        }
-    }
-}
-
-/* 掌教殿覆盖层：保证管理中枢主题优先于通用后台规则 */
-
-@layer components {
-    .cultivation-admin-page {
-        --cultivation-admin-accent: #d3b36d;
-        --cultivation-admin-border: rgb(151 177 204 / 18%);
-        --cultivation-admin-subtle: rgb(14 30 48 / 72%);
-        --cultivation-admin-hover: rgb(33 69 105 / 32%);
-        color: #e7edf5;
-        background-color: #08111d;
-        background-image: linear-gradient(rgb(112 201 232 / 3%) 1px, transparent 1px), linear-gradient(90deg, rgb(112 201 232 / 3%) 1px, transparent 1px), linear-gradient(135deg, #0b1725 0%, #08111d 58%, #0e1b28 100%);
-        background-size:
-            88px 88px,
-            88px 88px,
-            auto;
-    }
-
-    .cultivation-admin-page .cultivation-admin-shell {
-        grid-template-columns: 15.5rem minmax(0, 1fr);
-    }
-
-    .cultivation-admin-page .cultivation-admin-sidebar {
-        padding: 1.25rem 0.75rem 0.75rem;
-        border-right-color: rgb(151 177 204 / 18%);
-        background: rgb(7 17 29 / 88%);
-    }
-
-    .cultivation-admin-page .cultivation-admin-brand {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-        padding: 0.25rem 0.75rem 1.125rem;
-        border-bottom-color: rgb(151 177 204 / 18%);
-    }
-
-    .cultivation-admin-page .cultivation-admin-workspace {
-        background: rgb(5 13 23 / 28%);
-    }
-
-    .cultivation-admin-page .cultivation-admin-topbar {
-        position: relative;
-        z-index: 5;
-    }
-
-    .cultivation-admin-page .cultivation-admin-header {
-        top: 0;
-        padding: 1.15rem 2rem 1rem;
-        border-bottom-color: rgb(151 177 204 / 18%);
-        background: rgb(8 17 29 / 72%);
-    }
-
-    .cultivation-admin-page .cultivation-admin-content {
-        max-width: 110rem;
-        padding: 1.35rem 2rem 3rem;
-    }
-
-    .cultivation-admin-page .cultivation-admin-dashboard .cultivation-admin-panel {
-        padding: 1.15rem 1.25rem;
-        border-color: rgb(151 177 204 / 18%);
-        border-radius: 0.5rem;
-        background: linear-gradient(180deg, rgb(14 30 48 / 91%), rgb(10 23 38 / 91%));
-        box-shadow: 0 14px 32px rgb(0 0 0 / 12%);
-    }
-
-    .cultivation-admin-page .cultivation-admin-metric-strip {
-        border-color: rgb(151 177 204 / 18%);
-        border-radius: 0.5rem;
-        background: rgb(12 28 45 / 82%);
-    }
-
-    .cultivation-admin-page .cultivation-admin-metric + .cultivation-admin-metric {
-        border-left-color: rgb(151 177 204 / 18%);
-    }
-
-    .cultivation-admin-page .cultivation-admin-dashboard-grid-main {
-        grid-template-columns: minmax(0, 1.7fr) minmax(18rem, 0.8fr);
-    }
-
-    .cultivation-admin-page .cultivation-admin-dashboard-grid-bottom {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    @media (max-width: 1024px) {
-        .cultivation-admin-page .cultivation-admin-shell {
-            grid-template-columns: minmax(0, 1fr);
-        }
-
-        .cultivation-admin-page .cultivation-admin-sidebar {
-            display: none;
-        }
-
-        .cultivation-admin-page .cultivation-admin-header,
-        .cultivation-admin-page .cultivation-admin-content {
-            padding-right: 1rem;
-            padding-left: 1rem;
-        }
-
-        .cultivation-admin-page .cultivation-admin-dashboard-grid-main,
-        .cultivation-admin-page .cultivation-admin-dashboard-grid-bottom {
-            grid-template-columns: minmax(0, 1fr);
-        }
-    }
-}
-
-@layer components {
-    .cultivation-admin-page .cultivation-rules-layout {
-        display: block;
-        min-height: 0;
-        overflow: visible;
-        border: 0;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list {
-        overflow: visible;
-        padding: 1.25rem;
-        border-right: 0;
-        border-bottom: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.75rem;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item {
-        width: 100%;
-        min-height: 6.15rem;
-    }
-
-    .cultivation-admin-page .cultivation-rule-workspace {
-        padding: 1.35rem 1.25rem 1.5rem;
-        background: rgb(5 13 23 / 30%);
-    }
-
-    @media (max-width: 1024px) {
-        .cultivation-admin-page .cultivation-realm-list {
-            overflow: visible;
-            padding: 1rem;
-        }
-
-        .cultivation-admin-page .cultivation-realm-list-items {
-            display: grid;
-            width: auto;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item {
-            width: 100%;
-            min-height: 5.55rem;
-        }
-
-        .cultivation-admin-page .cultivation-rule-workspace {
-            padding: 1rem;
-        }
-    }
-
-    @media (max-width: 680px) {
-        .cultivation-admin-page .cultivation-realm-list {
-            padding: 0.8rem;
-        }
-
-        .cultivation-admin-page .cultivation-realm-list-items {
-            grid-template-columns: minmax(0, 1fr);
-        }
-
-        .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item {
-            min-height: 5.15rem;
-        }
-    }
-}
-
-@layer components {
-    .cultivation-admin-page .cultivation-realm-list {
-        position: relative;
-        background: linear-gradient(180deg, rgb(14 31 49 / 92%), rgb(9 21 35 / 96%)), radial-gradient(circle at 18% 8%, rgb(112 201 232 / 9%), transparent 32%);
-    }
-
-    .cultivation-admin-page .cultivation-realm-list::before {
-        position: absolute;
-        top: 4.3rem;
-        bottom: 1.25rem;
-        left: 1.35rem;
-        width: 1px;
-        content: "";
-        background: linear-gradient(180deg, rgb(112 201 232 / 28%), rgb(112 201 232 / 7%) 88%, transparent);
-        pointer-events: none;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-heading {
-        position: relative;
-        z-index: 1;
-        align-items: baseline;
-        padding: 0 0.65rem 0.9rem;
-        color: #dce8f1;
-        font-size: 0.72rem;
-        letter-spacing: 0.08em;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-heading::after {
-        width: 2.5rem;
-        height: 1px;
-        margin-left: auto;
-        content: "";
-        background: linear-gradient(90deg, transparent, rgb(211 179 109 / 72%));
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-heading span:last-child {
-        order: 3;
-        padding: 0.15rem 0.4rem;
-        border: 1px solid rgb(112 201 232 / 18%);
-        border-radius: 0.25rem;
-        color: #88b8c9;
-        background: rgb(112 201 232 / 7%);
-        font-size: 0.6rem;
-        letter-spacing: 0;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items {
-        position: relative;
-        z-index: 1;
-        gap: 0.45rem;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item {
-        position: relative;
-        min-height: 5.35rem;
-        gap: 0.55rem;
-        padding: 0.45rem 0.7rem 0.45rem 0.5rem;
-        border: 1px solid transparent;
-        border-radius: 0.55rem;
-        color: #8ea3b6;
-        background: transparent;
-        transition:
-            color 180ms ease,
-            border-color 180ms ease,
-            background-color 180ms ease,
-            box-shadow 180ms ease,
-            transform 180ms ease;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item:hover {
-        color: #e6f0f6;
-        background: rgb(112 201 232 / 6%);
-        transform: translateX(2px);
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item.is-active {
-        border-color: color-mix(in srgb, var(--cultivation-admin-accent) 48%, rgb(151 177 204 / 15%));
-        color: #f1f6f9;
-        background: linear-gradient(100deg, color-mix(in srgb, var(--cultivation-admin-accent) 14%, rgb(11 27 44 / 88%)), rgb(14 31 50 / 72%));
-        box-shadow:
-            inset 3px 0 0 var(--cultivation-admin-accent),
-            0 10px 24px rgb(0 0 0 / 16%),
-            0 0 24px color-mix(in srgb, var(--cultivation-admin-accent) 11%, transparent);
-        transform: translateX(2px);
-    }
-
-    .cultivation-admin-page .cultivation-realm-tier {
-        width: 1.35rem;
-        flex: 0 0 1.35rem;
-        color: #587086;
-        font-size: 0.58rem;
-        font-variant-numeric: tabular-nums;
-        letter-spacing: 0.04em;
-        text-align: center;
-    }
-
-    .cultivation-admin-page .cultivation-realm-item.is-active .cultivation-realm-tier {
-        color: color-mix(in srgb, var(--cultivation-admin-accent) 80%, white 20%);
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items .cultivation-realm-symbol {
-        position: relative;
-        display: grid;
-        width: 2.35rem;
-        height: 2.35rem;
-        flex: 0 0 2.35rem;
-        place-items: center;
-        border: 1px solid color-mix(in srgb, var(--cultivation-admin-accent) 54%, rgb(151 177 204 / 22%));
-        border-radius: 0.65rem;
-        color: var(--cultivation-admin-accent);
-        background: color-mix(in srgb, var(--cultivation-admin-accent) 10%, rgb(7 20 34 / 82%));
-        box-shadow: 0 0 18px color-mix(in srgb, var(--cultivation-admin-accent) 8%, transparent);
-        transition:
-            border-color 180ms ease,
-            background-color 180ms ease,
-            box-shadow 180ms ease,
-            transform 180ms ease;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items .cultivation-realm-item.is-active .cultivation-realm-symbol {
-        border-color: color-mix(in srgb, var(--cultivation-admin-accent) 82%, white 10%);
-        background: color-mix(in srgb, var(--cultivation-admin-accent) 19%, rgb(7 20 34 / 82%));
-        box-shadow: 0 0 22px color-mix(in srgb, var(--cultivation-admin-accent) 20%, transparent);
-        transform: scale(1.04);
-    }
-
-    .cultivation-admin-page .cultivation-realm-name,
-    .cultivation-admin-page .cultivation-realm-meta,
-    .cultivation-admin-page .cultivation-realm-state-label {
-        display: block;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .cultivation-admin-page .cultivation-realm-name {
-        color: inherit;
-        font-size: 0.84rem;
-        font-weight: 650;
-        line-height: 1.25rem;
-    }
-
-    .cultivation-admin-page .cultivation-realm-meta {
-        display: flex;
-        align-items: center;
-        gap: 0.3rem;
-        margin-top: 0.25rem;
-        color: #668096;
-        font-size: 0.6rem;
-        line-height: 1rem;
-    }
-
-    .cultivation-admin-page .cultivation-realm-state-wrap {
-        display: grid;
-        min-width: 2.65rem;
-        justify-items: end;
-        gap: 0.3rem;
-        align-self: stretch;
-        padding-top: 0.25rem;
-    }
-
-    .cultivation-admin-page .cultivation-realm-state {
-        width: 0.42rem;
-        height: 0.42rem;
-        margin-right: 0.2rem;
-        background: #53697d;
-        box-shadow: none;
-    }
-
-    .cultivation-admin-page .cultivation-realm-state.is-enabled {
-        background: #72caa9;
-        box-shadow:
-            0 0 0 3px rgb(114 202 169 / 10%),
-            0 0 10px rgb(114 202 169 / 46%);
-    }
-
-    .cultivation-admin-page .cultivation-realm-state-label {
-        color: #60788e;
-        font-size: 0.52rem;
-    }
-
-    .cultivation-admin-page .cultivation-realm-item.is-disabled {
-        opacity: 0.68;
-    }
-
-    @media (max-width: 1024px) {
-        .cultivation-admin-page .cultivation-realm-list::before {
-            display: none;
-        }
-
-        .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item {
-            min-height: 5rem;
-        }
-    }
-}
-
-/* 后台按日常任务组织，中性底色仅在操作和状态处强调。 */
-@layer components {
-    .cultivation-admin-scope,
-    .cultivation-admin-page,
-    .cultivation-admin-overlay {
-        --cultivation-admin-accent: var(--ant-color-primary);
-        --cultivation-admin-cyan: var(--ant-color-info);
-        --cultivation-admin-success: var(--ant-color-success);
-        --cultivation-admin-danger: var(--ant-color-error);
-        --cultivation-admin-bg: var(--ant-color-bg-layout);
-        --cultivation-admin-surface: var(--ant-color-bg-container);
-        --cultivation-admin-surface-raised: var(--ant-color-bg-elevated);
-        --cultivation-admin-sidebar: var(--ant-color-bg-container);
-        --cultivation-admin-border: var(--ant-color-border-secondary);
-        --cultivation-admin-border-strong: var(--ant-color-border);
-        --cultivation-admin-muted: var(--ant-color-text-secondary);
-        --cultivation-admin-subtle: var(--ant-color-fill-tertiary);
-        --cultivation-admin-hover: var(--ant-color-primary-bg);
-        --background: var(--ant-color-bg-layout);
-        --foreground: var(--ant-color-text);
-        --card: var(--ant-color-bg-container);
-        --border: var(--ant-color-border-secondary);
-        --muted-foreground: var(--ant-color-text-secondary);
-        --primary: var(--ant-color-primary);
-        color: var(--ant-color-text);
-    }
-
-    .cultivation-admin-scope {
-        height: 100%;
-        min-height: 0;
-    }
-
-    .cultivation-admin-page {
-        background: var(--cultivation-admin-bg);
-    }
-
-    .cultivation-admin-page::before {
-        background: none;
-    }
-
-    .cultivation-admin-page .cultivation-admin-shell {
-        grid-template-columns: 13rem minmax(0, 1fr);
-    }
-
-    .cultivation-admin-page .cultivation-admin-sidebar {
-        padding: 1.25rem 0.75rem 0.75rem;
-        border-right-color: var(--cultivation-admin-border);
-        background: var(--cultivation-admin-sidebar);
-        box-shadow: none;
-    }
-
-    .cultivation-admin-page .cultivation-admin-workspace {
-        display: flex;
-        flex-direction: column;
-        overflow: hidden;
-        background: transparent;
-    }
-
-    .cultivation-admin-page .cultivation-admin-brand {
-        padding-bottom: 1rem;
-        border-bottom-color: transparent;
-    }
-
-    .cultivation-admin-page .cultivation-admin-brand-mark,
-    .cultivation-admin-page .cultivation-admin-context-icon,
-    .cultivation-admin-page .cultivation-admin-operator-avatar {
-        border-color: transparent;
-        color: var(--cultivation-admin-accent);
-        background: var(--cultivation-admin-hover);
-        box-shadow: none;
-    }
-
-    .cultivation-admin-page .cultivation-admin-topbar {
-        min-height: 3.5rem;
-        padding: 0.5rem 2rem;
-        border-bottom: 0;
-        background: transparent;
-        backdrop-filter: none;
-    }
-
-    .cultivation-admin-page .cultivation-admin-header {
-        position: relative;
-        flex-shrink: 0;
-        padding: 1.5rem 1.5rem 1rem;
-        border-bottom: 0;
-        background: transparent;
-        backdrop-filter: none;
-    }
-
-    .cultivation-admin-page .cultivation-admin-header h1 {
-        font-size: 1.75rem;
-        letter-spacing: -0.03em;
-        line-height: 1.3;
-    }
-
-    .cultivation-admin-page .cultivation-admin-brand-copy strong,
-    .cultivation-admin-page .cultivation-admin-context strong,
-    .cultivation-admin-page .cultivation-admin-operator strong,
-    .cultivation-admin-page .cultivation-admin-header h1,
-    .cultivation-admin-page .cultivation-admin-panel-header h2,
-    .cultivation-admin-page .cultivation-admin-section-heading h2,
-    .cultivation-admin-page .cultivation-admin-section-heading h3,
-    .cultivation-admin-page .cultivation-admin-realm-node strong,
-    .cultivation-admin-page .cultivation-admin-quick-link strong,
-    .cultivation-admin-page .cultivation-admin-pulse-row strong {
-        color: var(--ant-color-text-heading);
-    }
-
-    .cultivation-admin-page .cultivation-admin-brand-copy span,
-    .cultivation-admin-page .cultivation-admin-context span:last-child,
-    .cultivation-admin-page .cultivation-admin-operator span:last-child,
-    .cultivation-admin-page .cultivation-admin-header > div > p:last-child,
-    .cultivation-admin-page .cultivation-admin-panel-header p,
-    .cultivation-admin-page .cultivation-admin-section-heading p,
-    .cultivation-admin-page .cultivation-admin-nav-group,
-    .cultivation-admin-page .cultivation-admin-metric-label,
-    .cultivation-admin-page .cultivation-admin-metric small,
-    .cultivation-admin-page .cultivation-admin-panel-footnote,
-    .cultivation-admin-page .cultivation-admin-realm-node-order,
-    .cultivation-admin-page .cultivation-admin-realm-node-copy > span:last-child,
-    .cultivation-admin-page .cultivation-admin-quick-link small,
-    .cultivation-admin-page .cultivation-admin-quick-link > svg:last-child,
-    .cultivation-admin-page .cultivation-admin-pulse-row > div > span,
-    .cultivation-admin-page .cultivation-admin-pulse-row small {
-        color: var(--cultivation-admin-muted);
-    }
-
-    .cultivation-admin-page .cultivation-admin-context span:last-child,
-    .cultivation-admin-page .cultivation-admin-operator span:last-child,
-    .cultivation-admin-page .cultivation-admin-panel-kicker,
-    .cultivation-admin-page .cultivation-admin-nav-group,
-    .cultivation-admin-page .cultivation-admin-sidebar-status strong,
-    .cultivation-admin-page .cultivation-admin-sidebar-status span:last-child,
-    .cultivation-admin-page .cultivation-admin-panel-footnote,
-    .cultivation-admin-page .cultivation-admin-realm-node-order,
-    .cultivation-admin-page .cultivation-admin-realm-node-copy > span:last-child,
-    .cultivation-admin-page .cultivation-admin-quick-link small,
-    .cultivation-admin-page .cultivation-admin-pulse-row > div > span,
-    .cultivation-admin-page .cultivation-admin-pulse-row small {
-        font-size: 0.75rem;
-    }
-
-    .cultivation-admin-page .cultivation-admin-quick-link strong,
-    .cultivation-admin-page .cultivation-admin-pulse-row strong {
-        font-size: 0.875rem;
-    }
-
-    .cultivation-admin-page .cultivation-admin-nav button {
-        min-height: 2.75rem;
-        border-color: transparent;
-        border-radius: 0.5rem;
-        color: var(--cultivation-admin-muted);
-    }
-
-    .cultivation-admin-page .cultivation-admin-nav button:hover {
-        color: var(--foreground);
-        background: var(--cultivation-admin-subtle);
-    }
-
-    .cultivation-admin-page .cultivation-admin-nav button.is-active {
-        border-color: transparent;
-        color: var(--cultivation-admin-accent);
-        background: var(--cultivation-admin-hover);
-        box-shadow: inset 2px 0 0 var(--cultivation-admin-accent);
-    }
-
-    .cultivation-admin-page .cultivation-admin-sidebar-status {
-        border-color: transparent;
-        background: transparent;
-    }
-
-    .cultivation-admin-page .cultivation-admin-sidebar-status strong {
-        color: var(--cultivation-admin-success);
-    }
-
-    .cultivation-admin-page .cultivation-admin-sidebar-status span:last-child {
-        color: var(--cultivation-admin-muted);
-    }
-
-    .cultivation-admin-page .cultivation-admin-back-link {
-        color: var(--cultivation-admin-muted) !important;
-    }
-
-    .cultivation-admin-page .cultivation-admin-back-link:hover {
-        color: var(--foreground) !important;
-    }
-
-    .cultivation-admin-page .cultivation-admin-command-search {
-        min-height: 2.5rem;
-        border-color: var(--cultivation-admin-border-strong);
-        border-radius: 0.5rem;
-        color: var(--cultivation-admin-muted);
-        background: var(--cultivation-admin-surface);
-        font-size: 0.8125rem;
-    }
-
-    .cultivation-admin-page .cultivation-admin-command-search kbd {
-        border: 0;
-        color: var(--cultivation-admin-muted);
-        background: var(--cultivation-admin-subtle);
-        font-size: 0.6875rem;
-    }
-
-    .cultivation-admin-page .cultivation-admin-icon-button {
-        width: 2.75rem;
-        height: 2.75rem;
-        color: var(--cultivation-admin-muted);
-    }
-
-    .cultivation-admin-page .cultivation-admin-icon-button:hover {
-        border-color: transparent;
-        color: var(--foreground);
-        background: var(--cultivation-admin-subtle);
-    }
-
-    .cultivation-admin-page .cultivation-admin-notification-dot {
-        border-color: var(--cultivation-admin-bg);
-    }
-
-    .cultivation-admin-page .cultivation-admin-content {
-        flex: 1;
-        min-height: 0;
-        overflow: auto;
-        padding: 0 1.5rem 1.5rem;
-    }
-
-    .cultivation-admin-page .cultivation-admin-panel,
-    .cultivation-admin-page .cultivation-admin-dashboard .cultivation-admin-panel {
-        border-color: var(--cultivation-admin-border);
-        border-radius: 0.75rem;
-        background: var(--cultivation-admin-surface);
-        box-shadow: none;
-    }
-
-    .cultivation-admin-page .cultivation-admin-metric-strip {
-        border-color: var(--cultivation-admin-border);
-        border-radius: 0.75rem;
-        background: var(--cultivation-admin-surface);
-        box-shadow: none;
-    }
-
-    .cultivation-admin-page .cultivation-admin-panel .cultivation-admin-metric-strip,
-    .cultivation-admin-page .cultivation-rule-workspace .cultivation-admin-metric-strip {
-        border: 0;
-        border-bottom: 1px solid var(--cultivation-admin-border);
-        border-radius: 0;
-        background: transparent;
-    }
-
-    .cultivation-admin-page .cultivation-admin-metric + .cultivation-admin-metric {
-        border-left-color: var(--cultivation-admin-border);
-    }
-
-    .cultivation-admin-page .cultivation-admin-metric strong {
-        color: var(--foreground);
-        font-size: 1.5rem;
-        letter-spacing: -0.025em;
-    }
-
-    .cultivation-admin-page .cultivation-admin-metric span,
-    .cultivation-admin-page .cultivation-admin-metric small {
-        font-size: 0.75rem;
-    }
-
-    .cultivation-admin-page .cultivation-admin-metric-icon,
-    .cultivation-admin-page .cultivation-admin-quick-icon,
-    .cultivation-admin-page .cultivation-admin-pulse-icon {
-        border-color: transparent;
-        color: var(--cultivation-admin-cyan);
-        background: transparent;
-    }
-
-    .cultivation-admin-page .cultivation-admin-metric.is-active strong {
-        color: var(--cultivation-admin-cyan);
-    }
-
-    .cultivation-admin-page .cultivation-admin-metric.is-warning strong {
-        color: var(--cultivation-admin-accent);
-    }
-
-    .cultivation-admin-page .cultivation-admin-metric.is-danger strong {
-        color: var(--cultivation-admin-danger);
-    }
-
-    .cultivation-admin-page .cultivation-admin-quick-link,
-    .cultivation-admin-page .cultivation-admin-user-card {
-        border: 0;
-        border-bottom: 1px solid var(--cultivation-admin-border);
-        border-radius: 0;
-        background: transparent;
-        box-shadow: none;
-    }
-
-    .cultivation-admin-page .cultivation-admin-quick-link:hover {
-        background: var(--cultivation-admin-subtle);
-    }
-
-    .cultivation-admin-page .cultivation-admin-dashboard-hero {
-        min-height: 12.5rem;
-        padding: 1.5rem;
-        border-color: var(--cultivation-admin-border);
-        border-radius: 0.875rem;
-        background:
-            linear-gradient(90deg, color-mix(in srgb, var(--cultivation-admin-surface) 96%, transparent) 0%, color-mix(in srgb, var(--cultivation-admin-surface) 86%, transparent) 44%, color-mix(in srgb, var(--cultivation-admin-surface) 18%, transparent) 100%),
-            url("/images/cultivation-admin-taiji.webp") center 45% / cover no-repeat;
-        box-shadow: none;
-    }
-
-    .cultivation-admin-page .cultivation-admin-dashboard-hero::after {
-        background: none;
-    }
-
-    .cultivation-admin-page .cultivation-admin-hero-copy h2 {
-        color: var(--foreground);
-        font-size: 1.75rem;
-    }
-
-    .cultivation-admin-page .cultivation-admin-hero-copy > p:last-child,
-    .cultivation-admin-page .cultivation-admin-hero-meta {
-        color: var(--cultivation-admin-muted);
-        font-size: 0.8125rem;
-    }
-
-    .cultivation-admin-page .cultivation-admin-hero-meta {
-        padding: 0.5rem 0.75rem;
-        border: 0;
-        border-radius: 0.375rem;
-        background: var(--cultivation-admin-surface);
-        justify-content: flex-start;
-        flex-wrap: wrap;
-        column-gap: 2rem;
-        row-gap: 0.5rem;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list,
-    .cultivation-admin-page .cultivation-rule-workspace {
-        background: var(--cultivation-admin-surface);
-    }
-
-    .cultivation-admin-page .cultivation-realm-list::before {
-        background: none;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-heading,
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item {
-        color: var(--foreground);
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-heading span:last-child {
-        border-color: transparent;
-        color: var(--cultivation-admin-accent);
-        background: var(--cultivation-admin-hover);
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item:hover {
-        color: var(--foreground);
-        background: var(--cultivation-admin-subtle);
-        transform: none;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item.is-active {
-        border-color: var(--cultivation-admin-border-strong);
-        color: var(--foreground);
-        background: var(--cultivation-admin-hover);
-        box-shadow: inset 2px 0 0 var(--cultivation-admin-accent);
-        transform: none;
-    }
-
-    .cultivation-admin-page .cultivation-realm-list-items .cultivation-realm-name,
-    .cultivation-admin-page .cultivation-realm-list-items button.cultivation-realm-item.is-active .cultivation-realm-name {
-        color: var(--foreground);
-        font-size: 0.9375rem;
-        text-shadow: none;
-    }
-
-    .cultivation-admin-page .cultivation-realm-tier,
-    .cultivation-admin-page .cultivation-realm-meta,
-    .cultivation-admin-page .cultivation-realm-state-label {
-        color: var(--cultivation-admin-muted);
-        font-size: 0.6875rem;
-    }
-
-    .cultivation-admin-page .cultivation-realm-meta {
-        font-size: 0.75rem;
-    }
-
-    .cultivation-admin-page .cultivation-admin-realm-node {
-        border-color: var(--cultivation-admin-border);
-        background: var(--cultivation-admin-surface);
-        box-shadow: none;
-    }
-
-    .cultivation-admin-page .cultivation-admin-realm-node-badge,
-    .cultivation-admin-page .cultivation-realm-visual-badge,
-    .cultivation-admin-page .cultivation-quota-realm-badge {
-        overflow: visible;
-        border: 0;
-        border-radius: 0;
-        background: transparent;
-        box-shadow: none;
-    }
-
-    .cultivation-admin-page .cultivation-realm-aura {
-        opacity: 1;
-    }
-
-    .cultivation-admin-page .announcement-admin-title-cell strong {
-        color: var(--foreground);
-    }
-
-    .cultivation-admin-page .announcement-admin-title-cell > span {
-        color: var(--cultivation-admin-muted);
-        font-size: 0.8125rem;
-    }
-
-    .cultivation-admin-page .cultivation-admin-list-title {
-        display: flex;
-        align-items: baseline;
-        gap: 0.625rem;
-    }
-
-    .cultivation-admin-page .cultivation-admin-users-panel {
-        padding: 0;
-        border: 0;
-        border-radius: 0;
-        background: transparent;
-    }
-
-    .cultivation-users-toolbar {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        margin-bottom: 1rem;
-    }
-
-    .cultivation-users-toolbar .ant-input-search {
-        width: min(100%, 26rem);
-        flex: 0 1 26rem;
-    }
-
-    .cultivation-users-toolbar .cultivation-admin-user-count {
-        margin-left: auto;
-        white-space: nowrap;
-    }
-
-    .cultivation-users-desktop {
-        overflow: hidden;
-        border: 1px solid var(--cultivation-admin-border);
-        border-radius: 0.75rem;
-        background: var(--cultivation-admin-surface);
-    }
-
-    .cultivation-users-mobile {
-        display: none;
-    }
-
-    .cultivation-user-actions {
-        display: flex;
-        align-items: center;
-        gap: 0.25rem;
-        white-space: nowrap;
-    }
-
-    .cultivation-users-pagination {
-        display: flex;
         justify-content: flex-end;
-        padding-block: 1rem;
-    }
-
-    .cultivation-drawer-balance,
-    .cultivation-balance-current,
-    .cultivation-monitoring-freshness {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.75rem;
-    }
-
-    .cultivation-drawer-balance {
-        padding-block: 1rem;
-    }
-
-    .cultivation-drawer-balance > div > span,
-    .cultivation-balance-current > span,
-    .cultivation-monitoring-freshness {
-        color: var(--cultivation-admin-muted);
-        font-size: 0.8125rem;
-    }
-
-    .cultivation-drawer-balance-value {
-        display: block;
-        margin-top: 0.25rem;
-        color: var(--foreground);
-        font-size: 1.75rem;
-        font-variant-numeric: tabular-nums;
-    }
-
-    .cultivation-drawer-balance-actions {
-        display: flex;
-        gap: 0.25rem;
-    }
-
-    .cultivation-balance-current {
-        margin-block: 1rem;
-    }
-
-    .cultivation-balance-current > strong {
-        color: var(--foreground);
-        font-size: 1.125rem;
-        font-variant-numeric: tabular-nums;
-    }
-
-    .cultivation-monitoring-freshness {
-        margin-top: 1rem;
-    }
-
-    .cultivation-admin-page .cultivation-admin-user-count {
-        color: var(--cultivation-admin-muted);
-        font-size: 0.8125rem;
-        font-variant-numeric: tabular-nums;
-    }
-
-    .cultivation-admin-scope .cultivation-user-name,
-    .cultivation-admin-overlay .cultivation-user-name {
-        color: var(--foreground);
-    }
-
-    .cultivation-admin-scope .cultivation-user-id,
-    .cultivation-admin-overlay .cultivation-user-id {
-        color: var(--cultivation-admin-muted);
-        font-variant-numeric: tabular-nums;
-    }
-
-    .cultivation-admin-page .cultivation-realm-badge > span,
-    .cultivation-admin-overlay .cultivation-realm-badge > span {
-        color: var(--ant-color-text);
-    }
-
-    .cultivation-admin-overlay .ant-modal-footer .ant-btn {
-        min-height: 2.75rem;
-    }
-
-    .cultivation-admin-overlay .cultivation-balance-owner {
-        margin-bottom: 1.25rem;
-        padding-bottom: 1.25rem;
-        border-bottom: 1px solid var(--cultivation-admin-border);
-    }
-
-    .cultivation-admin-overlay .cultivation-balance-owner .cultivation-user-avatar {
-        width: 2.5rem;
-        height: 2.5rem;
-    }
-
-    .cultivation-admin-overlay .cultivation-balance-owner .cultivation-user-name {
-        font-size: 0.9375rem;
-    }
-
-    .cultivation-admin-overlay .cultivation-balance-preview {
-        margin: 0 0 1rem;
-        color: var(--cultivation-admin-muted);
-        font-size: 0.875rem;
-        font-variant-numeric: tabular-nums;
-        line-height: 1.6;
-    }
-
-    .cultivation-admin-overlay .cultivation-balance-error {
-        margin-top: 1rem;
-        padding-top: 1rem;
-        border-top: 1px solid var(--cultivation-admin-border);
-        color: var(--cultivation-admin-danger);
-        font-size: 0.875rem;
-        line-height: 1.6;
-    }
-
-    .cultivation-admin-overlay .cultivation-balance-error p {
-        margin: 0;
-    }
-
-    .cultivation-admin-overlay .cultivation-drawer-metrics {
-        grid-template-columns: 1.4fr 1fr 1fr;
-        border-color: var(--cultivation-admin-border);
-    }
-
-    .cultivation-admin-overlay .cultivation-drawer-metrics .cultivation-admin-metric {
-        padding: 0.75rem 0.5rem;
-        border-top: 0;
-    }
-
-    .cultivation-admin-overlay .cultivation-drawer-metrics .cultivation-admin-metric strong {
-        color: var(--foreground);
-        font-size: 0.9375rem;
-    }
-
-    .cultivation-admin-overlay details.cultivation-form-section {
-        padding: 0;
-    }
-
-    .cultivation-admin-overlay details.cultivation-form-section > summary {
-        min-height: 2.75rem;
-        margin-bottom: 0;
-        padding-block: 0.5rem;
-    }
-
-    .cultivation-admin-overlay details[open].cultivation-form-section {
-        padding-bottom: 1rem;
-    }
-
-    .cultivation-admin-overlay summary {
-        min-height: 1.75rem;
-        color: var(--foreground);
-        line-height: 1.75rem;
-    }
-
-    .cultivation-admin-overlay .cultivation-drawer-footer,
-    .cultivation-admin-overlay .announcement-admin-drawer-footer > span {
-        color: var(--cultivation-admin-muted);
-    }
-
-    @media (max-width: 1024px) {
-        .cultivation-admin-page .cultivation-admin-shell {
-            grid-template-columns: minmax(0, 1fr);
-        }
-
-        .cultivation-admin-page .cultivation-admin-topbar,
-        .cultivation-admin-page .cultivation-admin-header {
-            padding-inline: 1rem;
-        }
-
-        .cultivation-admin-page .cultivation-admin-mobile-nav {
-            margin: 0;
-        }
-
-        .cultivation-admin-mobile-nav .ant-select {
-            width: 100%;
-            height: 44px;
-        }
-
-        .cultivation-admin-heading-copy h1 {
-            position: absolute;
-            width: 1px;
-            height: 1px;
-            overflow: hidden;
-            clip-path: inset(50%);
-        }
-    }
-
-    @media (max-width: 680px) {
-        .cultivation-admin-overlay .ant-btn {
-            min-height: 2.75rem;
-        }
-
-        .cultivation-admin-page .cultivation-admin-topbar {
-            min-height: 0;
-            padding-block: 0.5rem;
-        }
-
-        .cultivation-admin-page .cultivation-admin-header {
-            padding-top: 0.5rem;
-            padding-bottom: 1rem;
-        }
-
-        .cultivation-admin-page .cultivation-admin-header h1 {
-            font-size: 1.5rem;
-        }
-
-        .cultivation-admin-page .cultivation-admin-panel {
-            padding: 1rem;
-        }
-
-        .cultivation-admin-page .cultivation-admin-users-panel {
-            padding: 0;
-        }
-
-        .cultivation-admin-page .cultivation-admin-dashboard-hero {
-            padding: 1.25rem;
-        }
-
-        .cultivation-admin-overlay .cultivation-drawer-footer {
-            align-items: stretch;
-        }
-    }
-
-    @media (max-width: 640px) {
-        .cultivation-users-toolbar {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr) 44px;
-        }
-
-        .cultivation-users-toolbar .ant-input-search {
-            width: 100%;
-        }
-
-        .cultivation-users-toolbar .cultivation-admin-user-count {
-            grid-column: 1 / -1;
-            margin-left: 0;
-        }
-
-        .cultivation-users-desktop {
-            display: none;
-        }
-
-        .cultivation-users-mobile {
-            display: grid;
-            gap: 0.75rem;
-        }
-
-        .cultivation-user-card {
-            min-width: 0;
-            padding: 1rem;
-            border: 1px solid var(--cultivation-admin-border);
-            border-radius: 0.75rem;
-            background: var(--cultivation-admin-surface);
-        }
-
-        .cultivation-user-card-heading,
-        .cultivation-user-card-balance {
-            display: flex;
-            min-width: 0;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.75rem;
-        }
-
-        .cultivation-user-card-heading .cultivation-user-identity {
-            min-width: 0;
-        }
-
-        .cultivation-user-card-heading .ant-tag {
-            flex-shrink: 0;
-            margin: 0;
-        }
-
-        .cultivation-user-card-balance {
-            padding-block: 0.875rem;
-            color: var(--cultivation-admin-muted);
-            font-size: 0.8125rem;
-        }
-
-        .cultivation-user-card-balance strong {
-            color: var(--foreground);
-            font-size: 1.5rem;
-        }
-
-        .cultivation-user-card-balance small {
-            font-size: 0.8125rem;
-            font-weight: 400;
-        }
-
-        .cultivation-user-card-actions {
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 0.25rem;
-            padding-top: 0.5rem;
-            border-top: 1px solid var(--cultivation-admin-border);
-        }
-
-        .cultivation-user-card-actions .ant-btn {
-            min-width: 0;
-            min-height: 44px;
-            padding-inline: 0.5rem;
-        }
-
-        .cultivation-users-pagination {
-            justify-content: center;
-        }
-    }
-
-    @media (max-width: 680px), (max-height: 540px) {
-        .cultivation-admin-balance-modal .ant-modal {
-            /* Ant Design's unlayered placement needs a scoped short-screen override. */
-            top: 16px !important;
-            padding-bottom: 0 !important;
-            max-height: calc(100dvh - 32px);
-        }
-
-        .cultivation-admin-balance-modal .ant-modal-container {
-            display: flex;
-            max-height: calc(100dvh - 32px);
-            flex-direction: column;
-            overflow: hidden;
-        }
-
-        .cultivation-admin-balance-modal .ant-modal-header,
-        .cultivation-admin-balance-modal .ant-modal-footer {
-            flex-shrink: 0;
-        }
-
-        .cultivation-admin-balance-modal .ant-modal-body {
-            min-height: 0;
-            max-height: calc(100dvh - 10rem);
-            flex: 1 1 auto;
-            overflow-y: auto;
-            overscroll-behavior: contain;
-            scrollbar-gutter: stable;
-        }
     }
 }
-
 
 .announcement-editor-layout { display: grid; grid-template-columns: minmax(340px, 0.8fr) minmax(0, 1.2fr); gap: 28px; align-items: start; }
 .announcement-editor-layout > * { min-width: 0; }

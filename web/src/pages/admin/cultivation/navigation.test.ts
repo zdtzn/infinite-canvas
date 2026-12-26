@@ -24,6 +24,7 @@ describe("cultivation administrator navigation", () => {
     });
 
     test("defaults record queries to generation usage", () => {
+        expect(resolveAdminRecordKind("wallet")).toBe("wallet");
         expect(resolveAdminRecordKind(null)).toBe("usage");
         expect(resolveAdminRecordKind("unknown")).toBe("usage");
     });

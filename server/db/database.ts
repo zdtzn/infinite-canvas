@@ -1233,6 +1233,17 @@ function runMigrations(database: Database) {
       `);
       database.query("INSERT INTO schema_migrations(version, applied_at) VALUES (31, ?)").run(Date.now());
     })();
+  if (!database.query("SELECT 1 FROM schema_migrations WHERE version = 32").get())
+    database.transaction(() => {
+      // A backward scan preserves created_at DESC, rowid DESC for tied events.
+      // Keep per-user totals and the six most-used models in a covering index.
+      database.exec(`
+        CREATE INDEX idx_generation_recent ON generation_usage(created_at);
+        CREATE INDEX idx_ledger_recent ON cultivation_ledger(created_at);
+        CREATE INDEX idx_generation_settled_model ON generation_usage(user_id, model, success_count) WHERE status = 'settled';
+      `);
+      database.query("INSERT INTO schema_migrations(version, applied_at) VALUES (32, ?)").run(Date.now());
+    })();
 }
 
 function migrateLegacyState(

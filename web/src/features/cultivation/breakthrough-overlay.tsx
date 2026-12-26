@@ -146,7 +146,7 @@ export function CultivationBreakthroughOverlay() {
         if (!activeBreakthrough) return;
         if (activeBreakthrough.imperial && !ceremony) return dismiss();
         // A stalled optional art chunk must not leave a promotion unacknowledged.
-        const timer = window.setTimeout(dismiss, ceremony ? 9000 : reducedMotion ? 180 : 900);
+        const timer = window.setTimeout(dismiss, ceremony ? 9000 : activeBreakthrough.preview ? 1800 : reducedMotion ? 180 : 900);
         return () => window.clearTimeout(timer);
     }, [activeBreakthrough, dismiss, ceremony, reducedMotion]);
 
@@ -162,6 +162,7 @@ export function CultivationBreakthroughOverlay() {
     return (
         <div
             className="pointer-events-none fixed bottom-5 right-5 z-[1000] flex w-[min(24rem,calc(100vw-2.5rem))] flex-col items-stretch gap-2"
+            style={activeBreakthrough?.preview ? { zIndex: 1150, bottom: "6.5rem" } : undefined}
             aria-live="polite"
             aria-atomic="true"
         >

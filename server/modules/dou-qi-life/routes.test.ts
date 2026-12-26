@@ -57,7 +57,7 @@ describe("dou qi life save routes", () => {
     expect(fixture.service.renameSave).toHaveBeenCalledWith("alice", "save-id", "新的留痕");
     expect(fixture.readJson).toHaveBeenCalledWith(req, 8 * 1024);
     expect(fixture.enforceSameOrigin).toHaveBeenCalledWith(req);
-    expect(fixture.enforceRateLimit).toHaveBeenCalledWith("alice:127.0.0.1", 90);
+    expect(fixture.enforceRateLimit).toHaveBeenCalledWith("alice:127.0.0.1", 240, 90);
     expect(fixture.service.restoreSave).not.toHaveBeenCalled();
     expect(fixture.service.deleteSave).not.toHaveBeenCalled();
   });

@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Button, Empty, Table } from "antd";
+import { Button, Empty } from "antd";
+import { useRef, useState } from "react";
+import { PageBar } from "./admin-tools";
 import { RefreshCw } from "lucide-react";
 import { fetchPerformanceMetrics, PERFORMANCE_METRIC_TITLES, type PerformanceSeries } from "@/services/performance-metrics";
 import { useUserStore } from "@/stores/use-user-store";
@@ -25,6 +27,10 @@ export function PerformancePanel() {
         throwOnError: false,
         gcTime: 0,
     });
+    const root = useRef<HTMLDivElement>(null);
+    const [page, setPage] = useState(1);
+    const series = metrics.data?.series ?? [];
+    const current = Math.max(1, Math.min(page, Math.ceil(series.length / 10)));
     if (!user?.admin) return null;
     return (
         <section className="cultivation-admin-panel" aria-label="私有性能统计" aria-busy={metrics.isFetching}>
@@ -37,7 +43,7 @@ export function PerformancePanel() {
                     {metrics.isError ? "重试加载" : metrics.data ? "刷新性能统计" : "加载性能统计"}
                 </Button>
             </div>
-            <div className="space-y-2 px-5 pb-4 text-sm text-muted-foreground">
+            <div className="space-y-2 pb-4 text-sm text-muted-foreground">
                 <p>统计范围：当前服务进程累计，重启清零，各实例独立统计。</p>
                 {metrics.data ? <p>进程统计起点：<time dateTime={metrics.data.since}>{new Date(metrics.data.since).toLocaleString("zh-CN", { hour12: false })}</time></p> : null}
                 {metrics.dataUpdatedAt ? <p>快照读取时间：{new Date(metrics.dataUpdatedAt).toLocaleString("zh-CN", { hour12: false })}</p> : null}
@@ -56,24 +62,24 @@ export function PerformancePanel() {
                 </details>
             </div>
             {metrics.data ? (
-                <Table<PerformanceSeries>
-                    className="cultivation-admin-table"
-                    rowKey={(row) => `${row.route}:${row.name}:${row.outcome}`}
-                    dataSource={metrics.data.series}
-                    size="middle"
-                    scroll={{ x: 850 }}
-                    pagination={{ pageSize: 10, showSizeChanger: false, hideOnSinglePage: true }}
-                    locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前进程暂无性能样本" /> }}
-                    columns={[
-                        { title: "路由", dataIndex: "route", width: 180 },
-                        { title: "指标", dataIndex: "name", width: 220, render: (name: string) => PERFORMANCE_METRIC_TITLES[name] || name },
-                        { title: "单位", dataIndex: "unit", width: 80, render: (unit: PerformanceSeries["unit"]) => unit === "count" ? "次" : "ms" },
-                        { title: "结果", dataIndex: "outcome", width: 100, render: (outcome: PerformanceSeries["outcome"]) => outcomes[outcome] },
-                        { title: "样本数 / 次数", dataIndex: "count", width: 120, align: "right", render: (count: number) => count.toLocaleString() },
-                        { title: "P50 桶上界", dataIndex: "p50UpperMs", width: 180, align: "right", render: upperBound },
-                        { title: "P95 桶上界", dataIndex: "p95UpperMs", width: 180, align: "right", render: upperBound },
-                    ]}
-                />
+                <div ref={root} className="admin-performance">
+                    {series.slice((current - 1) * 10, current * 10).map((row) => (
+                        <article key={`${row.route}:${row.name}:${row.outcome}`}>
+                            <div>
+                                <strong>{PERFORMANCE_METRIC_TITLES[row.name] || row.name}</strong>
+                                <small>{row.route} · {outcomes[row.outcome]} · 单位 {row.unit === "count" ? "次" : "ms"}</small>
+                            </div>
+                            <div><small>样本数 / 次数</small>{row.count.toLocaleString()}</div>
+                            <div><small>P50 桶上界</small>{upperBound(row.p50UpperMs, row)}</div>
+                            <div><small>P95 桶上界</small>{upperBound(row.p95UpperMs, row)}</div>
+                        </article>
+                    ))}
+                    {!series.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前进程暂无性能样本" />}
+                    <PageBar page={current} pageSize={10} total={series.length} onPage={(next) => {
+                        setPage(next);
+                        root.current?.scrollIntoView({ block: "start" });
+                    }} />
+                </div>
             ) : !metrics.isFetching && !metrics.isError ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未加载，点击上方按钮查看性能统计" /> : null}
         </section>
     );

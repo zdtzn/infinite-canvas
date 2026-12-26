@@ -7,6 +7,8 @@ import { openAppDatabase } from "../server/db/database";
 import { hashAccessCode } from "../server/lib/auth";
 
 // Real HTTP against a fresh fixture database; no model channels, mail or external requests.
+// Add --browser after building web to exercise the live admin UI in isolated Chrome.
+const withBrowser = process.argv.includes("--browser");
 const fixturePrefix = "canvas-admin-operations-smoke-";
 const dataDir = mkdtempSync(join(tmpdir(), fixturePrefix));
 const db = openAppDatabase({ dataDir });
@@ -20,17 +22,19 @@ try {
     const memberId = "smoke-member-uid";
     const otherId = "smoke-other-uid";
     const literalId = "uid_%\\literal";
-    for (const [userId, displayName, createdAt] of [["admin", "Smoke-Admin", 1], [memberId, "Smoke-Member", 2], [otherId, "Smoke-Other", 3], [literalId, "昵称_%\\匹配", 4]] as const)
+    for (const [userId, displayName, createdAt] of [["admin", "Smoke-Admin", 1], [memberId, "Smoke-Member", 2], [otherId, "Smoke-Other", 3], [literalId, "🌙昵称_%\\匹配", 4]] as const)
         state.users[userId] = { userId, displayName, createdAt, admin: userId === "admin", loginHash, sessionVersion: 1 };
     db.saveState(state);
     db.saveSetting("app.prompt-sources", []);
+    const webRoot = withBrowser ? resolve(import.meta.dir, "../web/dist") : join(dataDir, "web");
+    if (withBrowser) assert(await Bun.file(join(webRoot, "index.html")).exists(), "Build web before using --browser");
     const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
     const port = probe.port;
     probe.stop(true);
     const base = `http://127.0.0.1:${port}`;
     child = Bun.spawn([process.execPath, "run", resolve(import.meta.dir, "../server/index.ts")], {
         env: {
-            ...process.env, PORT: String(port), DATA_DIR: dataDir, WEB_ROOT: join(dataDir, "web"), PUBLIC_BASE_URL: base,
+            ...process.env, PORT: String(port), DATA_DIR: dataDir, WEB_ROOT: webRoot, PUBLIC_BASE_URL: base,
             ALLOW_NEW_USERS: "0", FORCE_SECURE_COOKIES: "0", TRUST_PROXY: "0", BACKUP_ENABLED: "0", ASSET_GC_ENABLED: "0",
             SMTP_HOST: "", SMTP_USER: "", SMTP_PASSWORD: "", SMTP_FROM: "", APP_ENCRYPTION_KEY: "", APP_ENCRYPTION_KEY_PREVIOUS: "",
         },
@@ -127,10 +131,63 @@ try {
     assert.equal(loginPage.total, 2);
     assert.equal(loginPage.items.length, 1);
     assert.equal(loginPage.items[0].user_id, memberId);
+    assert(!("ip_hash" in loginPage.items[0]), "only the masked IP should reach the browser");
     assert.equal((await read(await logs("login-logs", "admin"))).total, 1);
     assert.equal((await read(await logs("login-logs", otherId))).total, 1);
     assert.equal((await read(await logs("login-logs"))).total, 4);
     console.log("PASS: literal nickname/UID search, user pagination and target-user audit/login filters with correct response totals");
+
+    const prefix = "/api/admin/cultivation/";
+    for (const endpoint of ["users", "usage", "wallet", "ledger", "audit-logs", "login-logs", "breakthroughs"]) {
+        await read(await get(prefix + endpoint), 401);
+        await read(await get(prefix + endpoint, memberCookie), 403);
+        const result = await get(prefix + endpoint, adminCookie);
+        await read(result);
+        assert.match(result.headers.get("Cache-Control") || "", /no-store/);
+    }
+    const walletPage = await read(await get(prefix + `wallet?userId=${memberId}&days=7&result=admin_grant&pageSize=3`, adminCookie));
+    assert.equal(walletPage.total, 6);
+    assert.equal(walletPage.items.length, 3);
+    assert(walletPage.items.every((row: { user_id: string; kind: string }) => row.user_id === memberId && row.kind === "admin_grant"));
+    assert.equal((await read(await get(prefix + `wallet?userId=${memberId}&result=refund`, adminCookie))).total, 0);
+    const user = (await read(await get(prefix + "users?userId=" + memberId, adminCookie))).items[0];
+    const filtered = await read(await get(prefix + `users?userId=${memberId}&realmId=${user.realmId}&status=NORMAL`, adminCookie));
+    assert.deepEqual(filtered.items.map((row: { userId: string }) => row.userId), [memberId]);
+    assert.equal((await read(await get(prefix + `users?userId=${memberId}&status=DISABLED`, adminCookie))).total, 0);
+    const change = { xpDelta: 15, expected: { stageId: user.stageId, currentXp: user.currentXp }, reason: "奖励修为" };
+    const edit = () => request("PATCH", prefix + "users/" + memberId, change, adminCookie);
+    const updated = (await read(await edit())).profile;
+    assert.equal(updated.currentXp, user.currentXp + 15);
+    assert.equal(updated.paidImages, user.paidImages);
+    await read(await edit(), 409);
+    const rewards = await read(await logs("ledger", memberId));
+    assert.equal(rewards.total, 1);
+    assert.equal(rewards.items[0].amount, 15);
+    assert(!("metadata_json" in rewards.items[0]), "raw ledger metadata is not needed for a user statement");
+    console.log("PASS: private operator records, scoped wallet pages, exact account filters and stale XP rejection");
+
+    // Reading multiple record pages must not spend the write allowance. Count
+    // both against the original total ceiling in the same one-minute window.
+    const reader = await login("Smoke-Other");
+    const browse = () => get("/api/announcements", reader);
+    const markRead = () => request("POST", "/api/announcements/read-all", {}, reader);
+    for (let i = 0; i < 100; i++) await read(await browse());
+    for (let i = 0; i < 90; i++) await read(await markRead());
+    await read(await markRead(), 429);
+    for (let i = 0; i < 49; i++) await read(await browse());
+    await read(await browse(), 429);
+    console.log("PASS: reads do not block writes early, 90 writes and 240 total requests remain enforced");
+
+    if (withBrowser) {
+        const insert = db.raw!.query(`INSERT INTO generation_usage(job_id, user_id, usage_date, model, channel_id, requested_count,
+            success_count, status, created_at, free_count) VALUES (?, ?, '2026-01-01', ?, 'fixture', ?, ?, 'settled', ?, ?)`);
+        for (const [model, count] of [["Model", 2], ["Model-Pro", 1]] as const)
+            insert.run(randomUUID(), memberId, model, count, count, Date.now(), count);
+        const run = Bun.spawn([process.env.PROMPT_QA_NODE || "node", resolve(import.meta.dir, "admin-browser-smoke.mjs"), base, memberId], {
+            stdin: new Blob([adminCookie]), stdout: "inherit", stderr: "inherit",
+        });
+        assert.equal(await run.exited, 0, "admin browser regression failed");
+    }
 } finally {
     if (child) { child.kill(); await child.exited; }
     db.close();

@@ -8,6 +8,7 @@ import { lazyRoute } from "@/lib/lazy-route";
 import { warmupRoutesWhenIdle } from "@/lib/route-loaders";
 import { cn } from "@/lib/utils";
 
+const AnnouncementAutoPrompt = lazyRoute(() => import("@/components/layout/announcement-auto-prompt").then(({ AnnouncementAutoPrompt: Component }) => ({ default: Component })));
 const AgentPanelHost = lazyRoute(() => import("@/components/layout/agent-runtime").then(({ AgentPanelHost: Component }) => ({ default: Component })));
 const SplashCursor = lazyRoute(() => import("@/components/effects/splash-cursor"));
 const CultivationBreakthroughOverlay = lazyRoute(() => import("@/features/cultivation/breakthrough-overlay").then(({ CultivationBreakthroughOverlay: Component }) => ({ default: Component })));
@@ -47,12 +48,15 @@ export default function UserLayout({ children }: { children: ReactNode }) {
                 <AppTopNav />
                 <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
             </div>
+            <Suspense fallback={null}>
+                <AnnouncementAutoPrompt paused={admin} />
+            </Suspense>
             {visualEffectsReady ? (
                 <Suspense fallback={null}>
                     <AgentPanelHost />
                 </Suspense>
             ) : null}
-            {visualEffectsReady ? (
+            {visualEffectsReady || admin ? (
                 <Suspense fallback={null}>
                     <CultivationBreakthroughOverlay />
                     {isDouEmperor && !admin ? <ImperialWelcome /> : null}

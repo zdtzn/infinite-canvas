@@ -29,6 +29,36 @@ afterEach(() => {
 });
 
 describe("SQLite application database", () => {
+  test("adds indexes for recent records and per-user model totals without rebuilding existing usage", () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "canvas-db-"));
+    directories.push(dataDir);
+    const db = openAppDatabase({ dataDir });
+    try {
+      db.raw!.exec(`
+        DROP INDEX IF EXISTS idx_generation_recent;
+        DROP INDEX IF EXISTS idx_ledger_recent;
+        DROP INDEX IF EXISTS idx_generation_settled_model;
+        DELETE FROM schema_migrations WHERE version = 32;
+        INSERT INTO users(user_id, display_name, created_at) VALUES ('prior', 'Existing', 1);
+        INSERT INTO generation_usage(job_id, user_id, usage_date, model, channel_id, requested_count, status, created_at)
+          VALUES ('existing', 'prior', '2026-10-01', '原模型', 'studio', 2, 'reserved', 1);
+      `);
+    } finally {
+      db.close();
+    }
+    for (let i = 0; i < 2; i++) {
+      const reopened = openAppDatabase({ dataDir });
+      try {
+        const sql = reopened.raw!;
+        expect(sql.query("SELECT model, requested_count, status FROM generation_usage WHERE job_id = 'existing'").get())
+          .toEqual({ model: "原模型", requested_count: 2, status: "reserved" });
+        expect(sql.query("SELECT name FROM sqlite_master WHERE type='index' AND name IN ('idx_generation_recent', 'idx_ledger_recent', 'idx_generation_settled_model')").all()).toHaveLength(3);
+      } finally {
+        reopened.close();
+      }
+    }
+  });
+
   test("adds durable chat operation ids without altering existing conversations or messages", () => {
     const dataDir = mkdtempSync(join(tmpdir(), "canvas-db-"));
     directories.push(dataDir);

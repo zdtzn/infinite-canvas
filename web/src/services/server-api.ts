@@ -682,8 +682,20 @@ export async function markCultivationBreakthroughSeen(id: string, expectedUserId
     await serverRequest(`/api/cultivation/breakthroughs/${encodeURIComponent(id)}/seen`, { method: "POST", expectedUserId });
 }
 
-export async function fetchAdminCultivationUsers(page = 1, pageSize = 20, search = "") {
-    return serverRequest<PagedResponse<CultivationProfile & { status: string }>>(`/api/admin/cultivation/users?page=${page}&pageSize=${pageSize}&search=${encodeURIComponent(search)}`);
+export type AdminCultivationUser = CultivationProfile & { status: string; isAdmin: boolean };
+
+export function fetchAdminCultivationUsers(page = 1, pageSize = 20, search = "", filters: { realmId?: string; status?: string; userId?: string } = {}) {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize), search });
+    for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
+    return serverRequest<PagedResponse<AdminCultivationUser>>(`/api/admin/cultivation/users?${params}`, { cache: "no-store" });
+}
+
+export async function fetchAdminCultivationUser(userId: string) {
+    if (!userId) throw new Error("请选择用户");
+    const result = await fetchAdminCultivationUsers(1, 1, "", { userId });
+    const user = result.items[0];
+    if (user?.userId !== userId) throw new Error("未找到该用户，请核对用户编号");
+    return user;
 }
 
 export async function updateAdminCultivationUser(userId: string, input: Record<string, unknown>) {
@@ -714,13 +726,15 @@ export async function updateCultivationCapability(capabilityKey: string, input: 
     return serverRequest<CultivationConfiguration>(`/api/admin/cultivation/capabilities/${encodeURIComponent(capabilityKey)}`, { method: "PATCH", body: input });
 }
 
-export async function updateCultivationRewards(rewards: Record<string, number>, reason: string) {
-    return serverRequest<CultivationConfiguration>("/api/admin/cultivation/rewards", { method: "PATCH", body: { rewards, reason } });
+export async function updateCultivationRewards(rewards: Record<string, number>, reason: string, expected?: Record<string, number>) {
+    return serverRequest<CultivationConfiguration>("/api/admin/cultivation/rewards", { method: "PATCH", body: { rewards, reason, expected } });
 }
 
-export async function fetchCultivationLog<T>(kind: "ledger" | "usage" | "audit-logs" | "login-logs" | "breakthroughs", page = 1, pageSize = 20, userId = "") {
-    const user = userId ? `&userId=${encodeURIComponent(userId)}` : "";
-    return serverRequest<PagedResponse<T>>(`/api/admin/cultivation/${kind}?page=${page}&pageSize=${pageSize}${user}`);
+export function fetchCultivationLog<T>(kind: "ledger" | "usage" | "wallet" | "audit-logs" | "login-logs" | "breakthroughs", page = 1, pageSize = 20, userId = "", filters: { days?: string; result?: string; keyword?: string; model?: string } = {}) {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (userId) params.set("userId", userId);
+    for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
+    return serverRequest<PagedResponse<T>>(`/api/admin/cultivation/${kind}?${params}`, { cache: "no-store" });
 }
 
 export async function fetchAnnouncements(options: { page?: number; pageSize?: number; unreadOnly?: boolean; sort?: "newest" } = {}, expectedUserId = useUserStore.getState().user?.id || "") {

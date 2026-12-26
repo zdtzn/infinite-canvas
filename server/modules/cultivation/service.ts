@@ -25,6 +25,13 @@ export class CultivationError extends Error {
   }
 }
 
+type RecordFilters = { days?: number; result?: string; keyword?: string; model?: string };
+type UserFilters = { userId?: string; status?: string; realmId?: string };
+
+function searchPattern(value: string) {
+  return `%${value.trim().replace(/[\\%_]/g, "\\$&")}%`;
+}
+
 type ServiceOptions = { now?: () => Date; timeZone?: string };
 const RETIRED_REALM_CODE = "dou-zun-peak";
 
@@ -48,6 +55,11 @@ export const WALLET_PACKAGES = [
   { id: "wanxiang", name: "万象卷", priceFen: 4500, images: 300 },
 ] as const;
 export type CultivationUserUpdate = {
+  expectedResult?: {
+    stageId?: string; currentXp?: number; capabilities?: string[];
+    proxyDailyLimit?: number | null; maxConcurrency?: number;
+  };
+  expected?: Partial<Record<"stageId" | "currentXp" | "dailyLimitOverride" | "unlimited" | "status" | "internalNote" | "publicMessage", string | number | boolean | null>>;
   stageId?: string;
   currentXp?: number;
   xpDelta?: number;
@@ -64,7 +76,23 @@ export type CultivationImageBalanceUpdate = {
   sourceJobId?: string;
   reason?: string;
 };
-export type CultivationRealmUpdate = {
+type RuleGuard = { expected?: Record<string, unknown> };
+
+function checkRule({ name, active, expected }: RuleGuard & { name?: string; active?: boolean }, current: Record<string, unknown>) {
+  if (name !== undefined && (typeof name !== "string" || !name.trim() || name.trim().length > 32))
+    throw new CultivationError("请填写 1 至 32 个字的名称");
+  if (active !== undefined && typeof active !== "boolean")
+    throw new CultivationError("开关状态无效");
+  if (expected === undefined) return;
+  if (!expected || typeof expected !== "object" || Array.isArray(expected))
+    throw new CultivationError("请重新读取配置后再保存");
+  for (const [key, value] of Object.entries(expected)) {
+    if (!Object.hasOwn(current, key) || current[key] !== value)
+      throw new CultivationError("配置已变化，请重新读取后核对", 409, "RULE_EDIT_CONFLICT");
+  }
+}
+
+export type CultivationRealmUpdate = RuleGuard & {
   name?: string;
   color?: string;
   iconKey?: string;
@@ -73,13 +101,14 @@ export type CultivationRealmUpdate = {
   maxConcurrency?: number;
   active?: boolean;
 };
-export type CultivationStageUpdate = {
+export type CultivationStageUpdate = RuleGuard & {
   name?: string;
   requiredXp?: number;
   active?: boolean;
   capabilities?: string[];
+  expectedCapabilities?: string[];
 };
-export type CultivationCapabilityUpdate = { active?: boolean; label?: string };
+export type CultivationCapabilityUpdate = RuleGuard & { active?: boolean; label?: string; stages?: Record<string, boolean> };
 
 export function createCultivationService(
   database: Database,
@@ -654,16 +683,13 @@ export function createCultivationService(
         active: number;
       }>
     ).map((item) => ({ ...item, active: Boolean(item.active) }));
-    const rewards = Object.fromEntries(
-      (
-        database
-          .query(
-            "SELECT setting_key, value_json FROM cultivation_settings WHERE setting_key LIKE 'xp.%'",
-          )
-          .all() as Array<{ setting_key: string; value_json: string }>
-      ).map((row) => [row.setting_key, JSON.parse(row.value_json)]),
-    );
-    return { realms, capabilities, rewards };
+    return { realms, capabilities, rewards: readRewards() };
+  }
+
+  function readRewards(): Record<string, number> {
+    const rows = database.query("SELECT setting_key, value_json FROM cultivation_settings WHERE setting_key LIKE 'xp.%'").all() as
+      Array<{ setting_key: string; value_json: string }>;
+    return Object.fromEntries(rows.map((row) => [row.setting_key, JSON.parse(row.value_json)]));
   }
 
   function updateUser(
@@ -672,6 +698,12 @@ export function createCultivationService(
     input: CultivationUserUpdate,
     reason: string,
   ) {
+    if ([input.currentXp, input.xpDelta, input.dailyLimitOverride ?? undefined].some((v) => v !== undefined && !Number.isSafeInteger(v)) ||
+        (input.dailyLimitOverride != null && input.dailyLimitOverride < 0) || (input.currentXp !== undefined && input.currentXp < 0) ||
+        (input.status !== undefined && !["NORMAL", "DISABLED", "BANNED"].includes(input.status)) ||
+        (input.unlimited !== undefined && typeof input.unlimited !== "boolean") ||
+        [input.publicMessage, input.internalNote].some((v) => v !== undefined && (typeof v !== "string" || v.length > 500)))
+      throw new CultivationError("请检查账号状态、修为、服务额度和留言内容");
     const adjustmentReason = normalizeAdminAdjustmentReason(reason);
     return database.transaction(() => {
       const targetUser = database
@@ -694,6 +726,22 @@ export function createCultivationService(
           )
           .get(userId),
       };
+      if (input.expected) {
+        const { profile, user } = before;
+        const actual: typeof input.expected = {
+          stageId: profile.stageId,
+          currentXp: profile.currentXp,
+          dailyLimitOverride: profile.proxyQuota.dailyLimitOverride,
+          unlimited: profile.proxyQuota.unlimitedOverride,
+          status: (user as { status: string }).status,
+          internalNote: profile.internalNote,
+          publicMessage: profile.publicMessage,
+        };
+        for (const field of Object.keys(input.expected) as (keyof typeof actual)[]) {
+          if (actual[field] !== input.expected[field])
+            throw new CultivationError("用户信息已变化，请重新读取后再核对调整", 409, "USER_EDIT_CONFLICT");
+        }
+      }
       if (input.stageId !== undefined) {
         const target = database
           .query(
@@ -779,6 +827,21 @@ export function createCultivationService(
           )
           .get(userId),
       };
+      // A rule can change without modifying the user row. Check the effective
+      // outcome in the same transaction as XP, ledger and stage transitions.
+      const preview = input.expectedResult;
+      if (preview !== undefined) {
+        const profile = after.profile;
+        const limit = profile.proxyQuota.unlimited ? null : profile.proxyQuota.dailyLimit;
+        if (!preview || typeof preview !== "object" || Array.isArray(preview) ||
+          (preview.stageId !== undefined && preview.stageId !== profile.stageId) ||
+          (preview.currentXp !== undefined && preview.currentXp !== profile.currentXp) ||
+          (preview.proxyDailyLimit !== undefined && preview.proxyDailyLimit !== limit) ||
+          (preview.maxConcurrency !== undefined && preview.maxConcurrency !== profile.maxConcurrency) ||
+          (preview.capabilities !== undefined && (!Array.isArray(preview.capabilities) ||
+            JSON.stringify([...preview.capabilities].sort()) !== JSON.stringify(profile.capabilities))))
+          throw new CultivationError("当前规则或用户权益与预览不一致，本次更改未保存。请重新读取并核对。", 409, "USER_EDIT_CONFLICT");
+      }
       audit(
         database,
         adminUserId,
@@ -814,6 +877,10 @@ export function createCultivationService(
         .get(realmId) as Record<string, unknown> | null;
       if (!before)
         throw new CultivationError("境界不存在", 404, "REALM_NOT_FOUND");
+      checkRule(input, {
+        name: before.name, active: Boolean(before.active), dailyLimit: before.daily_limit, maxConcurrency: before.max_concurrency,
+        color: before.color, iconKey: before.icon_key, animationPreset: before.animation_preset,
+      });
       if (input.active === false && Boolean(before.active)) {
         const usage = database
           .query(
@@ -827,6 +894,9 @@ export function createCultivationService(
             "REALM_IN_USE",
           );
       }
+      if ((input.dailyLimit != null && (!Number.isSafeInteger(input.dailyLimit) || input.dailyLimit < 0)) ||
+          (input.maxConcurrency !== undefined && (!Number.isSafeInteger(input.maxConcurrency) || input.maxConcurrency < 1)))
+        throw new CultivationError("每日额度必须为非负整数，并发上限必须为正整数");
       const dailyLimit =
         input.dailyLimit === undefined
           ? before.daily_limit
@@ -842,7 +912,7 @@ export function createCultivationService(
           "UPDATE realms SET name=?, color=?, icon_key=?, animation_preset=?, daily_limit=?, max_concurrency=?, promotion_policy='auto', active=? WHERE id=?",
         )
         .run(
-          String(input.name ?? before.name ?? ""),
+          input.name?.trim() ?? String(before.name ?? ""),
           String(input.color ?? before.color ?? ""),
           String(input.iconKey ?? before.icon_key ?? ""),
           String(input.animationPreset ?? before.animation_preset ?? ""),
@@ -885,12 +955,31 @@ export function createCultivationService(
         .get(stageId) as Record<string, unknown> | null;
       if (!before)
         throw new CultivationError("阶段不存在", 404, "STAGE_NOT_FOUND");
+      checkRule(input, { name: before.name, active: Boolean(before.active), requiredXp: before.required_xp });
       const stageCapabilities = () => (
         database
           .query("SELECT capability_key FROM stage_capabilities WHERE stage_id = ? AND enabled = 1 ORDER BY capability_key")
           .all(stageId) as Array<{ capability_key: string }>
       ).map((item) => item.capability_key);
       before.capabilities = stageCapabilities();
+      if (input.requiredXp !== undefined && (!Number.isSafeInteger(input.requiredXp) || input.requiredXp < 0))
+        throw new CultivationError("升级所需修为必须为非负整数");
+      if (input.capabilities !== undefined) {
+        const keys = database.query("SELECT capability_key FROM capability_definitions").all() as { capability_key: string }[];
+        const allowed = new Set(keys.map((item) => item.capability_key));
+        // Older clients may include retired keys alongside valid ones. Only an
+        // explicit [] may clear the stage. Editors using a snapshot must reload.
+        const keysToAssign = input.capabilities;
+        if (!Array.isArray(keysToAssign) ||
+          keysToAssign.some((key) => typeof key !== "string") ||
+          (keysToAssign.length && !keysToAssign.some((key) => allowed.has(key))) ||
+          (input.expectedCapabilities !== undefined && keysToAssign.some((key) => !allowed.has(key))))
+          throw new CultivationError("阶段能力列表包含无效值，请重新读取");
+      }
+      if (input.expectedCapabilities !== undefined && !Array.isArray(input.expectedCapabilities))
+        throw new CultivationError("原有能力列表无效");
+      if (input.expectedCapabilities && JSON.stringify(before.capabilities) !== JSON.stringify([...input.expectedCapabilities].sort()))
+        throw new CultivationError("阶段能力已变化，请重新读取后核对", 409, "STAGE_EDIT_CONFLICT");
       if (input.active === false && Boolean(before.active)) {
         const usage = database
           .query(
@@ -909,7 +998,7 @@ export function createCultivationService(
           "UPDATE realm_stages SET name=?, required_xp=?, active=? WHERE id=?",
         )
         .run(
-          String(input.name ?? before.name ?? ""),
+          input.name?.trim() ?? String(before.name ?? ""),
           input.requiredXp === undefined
             ? Number(before.required_xp)
             : Math.max(0, Math.floor(input.requiredXp)),
@@ -952,11 +1041,19 @@ export function createCultivationService(
     adminUserId: string,
     rewards: Record<string, number>,
     reason: string,
+    expected?: Record<string, number>,
   ) {
     requireReason(reason);
     const allowed = ["xp.standard", "xp.hd", "xp.inpaint", "xp.outpaint"];
+    if (!rewards || typeof rewards !== "object" || Array.isArray(rewards) || !Object.keys(rewards).length ||
+        Object.keys(rewards).some((key) => !allowed.includes(key)))
+      throw new CultivationError("请核对修为奖励项目");
+    if (allowed.some((key) => rewards[key] !== undefined && (!Number.isSafeInteger(rewards[key]) || rewards[key] < 0)))
+      throw new CultivationError("每张图片的修为奖励必须为非负整数");
     const timestamp = now().getTime();
     database.transaction(() => {
+      const before = readRewards();
+      checkRule({ expected }, before);
       const statement = database.query(
         "INSERT INTO cultivation_settings(setting_key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at",
       );
@@ -973,7 +1070,7 @@ export function createCultivationService(
         null,
         "cultivation.rewards.update",
         reason,
-        {},
+        Object.fromEntries(Object.keys(rewards).map((key) => [key, before[key]])),
         rewards,
         timestamp,
       );
@@ -988,86 +1085,136 @@ export function createCultivationService(
     reason: string,
   ) {
     requireReason(reason);
-    const before = database
-      .query("SELECT * FROM capability_definitions WHERE capability_key = ?")
-      .get(capabilityKey) as Record<string, unknown> | null;
-    if (!before)
-      throw new CultivationError("能力不存在", 404, "CAPABILITY_NOT_FOUND");
-    database
-      .query(
-        "UPDATE capability_definitions SET label = ?, active = ? WHERE capability_key = ?",
-      )
-      .run(
-        String(input.label ?? before.label ?? ""),
-        input.active === undefined
-          ? Number(before.active)
-          : input.active
-            ? 1
-            : 0,
-        capabilityKey,
-      );
-    const after = database
-      .query("SELECT * FROM capability_definitions WHERE capability_key = ?")
-      .get(capabilityKey);
-    audit(
-      database,
-      adminUserId,
-      null,
-      "cultivation.capability.update",
-      reason,
-      before,
-      after,
-      now().getTime(),
-    );
-    return getConfiguration();
+    return database.transaction(() => {
+      const read = () => database.query("SELECT * FROM capability_definitions WHERE capability_key = ?")
+        .get(capabilityKey) as Record<string, unknown> | null;
+      const before = read();
+      if (!before) throw new CultivationError("能力不存在", 404, "CAPABILITY_NOT_FOUND");
+      checkRule(input, { active: Boolean(before.active), label: before.label });
+      const previous: Record<string, boolean> = {};
+      // Change only explicitly toggled stages. Concurrent changes to other capabilities
+      // are never overwritten by a stale copy of the entire matrix.
+      if (input.stages !== undefined) {
+        if (!input.stages || typeof input.stages !== "object" || Array.isArray(input.stages))
+          throw new CultivationError("请核对阶段分配");
+        const status = database.query(`SELECT COALESCE(sc.enabled, 0) AS enabled
+          FROM realm_stages s JOIN realms r ON r.id = s.realm_id
+          LEFT JOIN stage_capabilities sc ON sc.stage_id = s.id AND sc.capability_key = ?
+          WHERE s.id = ? AND r.code <> ?`);
+        const assign = database.query(`INSERT INTO stage_capabilities(stage_id, capability_key, enabled) VALUES (?, ?, ?)
+          ON CONFLICT(stage_id, capability_key) DO UPDATE SET enabled = excluded.enabled`);
+        for (const [stageId, enabled] of Object.entries(input.stages)) {
+          const row = status.get(capabilityKey, stageId, RETIRED_REALM_CODE) as { enabled: number } | null;
+          if (!row || typeof enabled !== "boolean") throw new CultivationError("阶段不存在或分配值无效");
+          if (Boolean(row.enabled) === enabled) throw new CultivationError("阶段分配已变化，请重新读取后核对", 409, "STAGE_EDIT_CONFLICT");
+          previous[stageId] = Boolean(row.enabled);
+          assign.run(stageId, capabilityKey, Number(enabled));
+        }
+      }
+      if (input.active !== undefined || input.label !== undefined)
+        database.query("UPDATE capability_definitions SET label = ?, active = ? WHERE capability_key = ?")
+          .run(String(input.label ?? before.label), Number(input.active ?? before.active), capabilityKey);
+      audit(database, adminUserId, null, "cultivation.capability.update", reason,
+        { ...before, stages: previous }, { ...read(), stages: input.stages }, now().getTime());
+      return getConfiguration();
+    })();
   }
 
-  function listUsers(page = 1, pageSize = 20, search = "") {
+  function listUsers(page = 1, pageSize = 20, search = "", filters: UserFilters = {}) {
     const safeSize = Math.max(1, Math.min(50, Math.floor(pageSize)));
     const safePage = Math.max(1, Math.floor(page));
-    const pattern = `%${search.trim().replace(/[\\%_]/g, "\\$&")}%`;
-    const rows = database
-      .query(
-        "SELECT user_id FROM users WHERE display_name LIKE ? ESCAPE '\\' OR user_id LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ? OFFSET ?",
-      )
-      .all(pattern, pattern, safeSize, (safePage - 1) * safeSize) as Array<{
-      user_id: string;
-    }>;
-    const total = Number(
-      (
-        database
-          .query(
-            "SELECT COUNT(*) AS value FROM users WHERE display_name LIKE ? ESCAPE '\\' OR user_id LIKE ? ESCAPE '\\'",
-          )
-          .get(pattern, pattern) as { value: number }
-      ).value,
-    );
+    const term = search.trim();
+    const clauses: string[] = [];
+    const params: string[] = [];
+    if (filters.userId) {
+      clauses.push("u.user_id = ?");
+      params.push(filters.userId);
+    }
+    if (term) {
+      clauses.push("(u.display_name LIKE ? ESCAPE '\\' OR u.user_id LIKE ? ESCAPE '\\')");
+      params.push(searchPattern(term), searchPattern(term));
+    }
+    if (filters.status) {
+      clauses.push("u.status = ?");
+      params.push(filters.status);
+    }
+    if (filters.realmId) {
+      clauses.push("s.realm_id = ?");
+      params.push(filters.realmId);
+    }
+    const from = "FROM users u" + (filters.realmId
+      ? " JOIN user_cultivation c ON c.user_id = u.user_id JOIN realm_stages s ON s.id = c.stage_id" : "")
+      + (clauses.length ? " WHERE " + clauses.join(" AND ") : "");
+    const order = (term ? "(u.user_id = ?) DESC, (u.display_name = ?) DESC, " : "") + "u.created_at DESC, u.user_id";
+    const rows = database.query(`SELECT u.user_id, u.status, u.is_admin ${from} ORDER BY ${order} LIMIT ? OFFSET ?`)
+      .all(...params, ...(term ? [term, term] : []), safeSize, (safePage - 1) * safeSize) as {
+        user_id: string; status: string; is_admin: number;
+      }[];
+    const { total } = database.query(`SELECT COUNT(*) AS total ${from}`).get(...params) as { total: number };
     return {
-      items: rows.map((row) => ({
-        ...getProfile(row.user_id),
-        status: String(
-          (
-            database
-              .query("SELECT status FROM users WHERE user_id = ?")
-              .get(row.user_id) as { status: string }
-          ).status,
-        ),
-      })),
+      items: rows.map((row) => ({ ...getProfile(row.user_id), status: row.status, isAdmin: Boolean(row.is_admin) })),
       page: safePage,
       pageSize: safeSize,
       total,
     };
   }
 
-  function listLedger(userId: string | null, page = 1, pageSize = 20) {
+  // Keep list and count queries on the same conditions, including on later pages.
+  function recordFilter(alias: string, userId: string | null, filters: RecordFilters) {
+    const clauses: string[] = [];
+    const params: Array<string | number> = [];
+    if (userId) {
+      clauses.push(alias + (alias === "a." ? "target_user_id" : "user_id") + " = ?");
+      params.push(userId);
+    }
+    if (filters.days && [1, 7, 30].includes(filters.days)) {
+      clauses.push(alias + "created_at >= ?");
+      params.push(now().getTime() - filters.days * 86_400_000);
+    }
+    if (alias === "g." && filters.model) {
+      clauses.push("g.model = ?");
+      params.push(filters.model);
+    } else if (alias === "g." && filters.keyword?.trim()) {
+      const pattern = searchPattern(filters.keyword);
+      clauses.push("(g.model LIKE ? ESCAPE '\\' OR g.channel_id LIKE ? ESCAPE '\\' OR g.job_id LIKE ? ESCAPE '\\')");
+      params.push(pattern, pattern, pattern);
+    }
+    if (alias === "g." && filters.result === "issues") {
+      clauses.push("(g.status = 'refunded' OR g.fail_count > 0)");
+    } else if (filters.result && (alias === "g." || alias === "w.")) {
+      clauses.push(alias === "g." ? "g.status = ?" : "w.kind = ?");
+      params.push(filters.result);
+    }
+    return [clauses.length ? "WHERE " + clauses.join(" AND ") : "", params] as const;
+  }
+
+  function listWalletLedger(userId: string | null, page = 1, pageSize = 20, filters: RecordFilters = {}) {
     return paginatedQuery(
       database,
-      `SELECT l.*, u.display_name
+      `SELECT w.id, w.user_id, w.kind, w.delta, w.balance_after, w.created_at, w.reason,
+        u.display_name, operator.display_name AS operator_name,
+        CASE WHEN w.kind IN ('reserve', 'refund') THEN w.source_id ELSE d.job_id END AS job_id
+       FROM wallet_ledger w
+       LEFT JOIN users u ON u.user_id = w.user_id
+       LEFT JOIN users operator ON operator.user_id = w.operator_user_id
+       LEFT JOIN generation_diagnostics d ON w.kind = 'admin_grant' AND d.adjustment_id = w.source_id`,
+      "wallet_ledger w",
+      ...recordFilter("w.", userId, filters),
+      "w.sequence",
+      page,
+      pageSize,
+    );
+  }
+
+  function listLedger(userId: string | null, page = 1, pageSize = 20, filters: RecordFilters = {}) {
+    return paginatedQuery(
+      database,
+      `SELECT l.id, l.user_id, u.display_name, l.amount, l.balance_after, l.event_type,
+        l.source_type, l.source_id, l.operator_user_id, l.reason, l.created_at
        FROM cultivation_ledger l
        LEFT JOIN users u ON u.user_id = l.user_id`,
       "cultivation_ledger l",
-      userId ? "WHERE l.user_id = ?" : "",
-      userId ? [userId] : [],
+      ...recordFilter("l.", userId, filters),
       "l.created_at",
       page,
       pageSize,
@@ -1097,15 +1244,15 @@ export function createCultivationService(
     return row;
   }
 
-  function listGenerationUsage(userId: string | null, page = 1, pageSize = 20) {
+  function listGenerationUsage(userId: string | null, page = 1, pageSize = 20, filters: RecordFilters = {}) {
     return paginatedQuery(
       database,
-      `SELECT g.*, u.display_name
+      `SELECT g.*, u.display_name, COALESCE(r.delta, 0) AS refunded_count
        FROM generation_usage g
-       LEFT JOIN users u ON u.user_id = g.user_id`,
+       LEFT JOIN users u ON u.user_id = g.user_id
+       LEFT JOIN wallet_ledger r ON r.user_id = g.user_id AND r.kind = 'refund' AND r.source_id = g.job_id`,
       "generation_usage g",
-      userId ? "WHERE g.user_id = ?" : "",
-      userId ? [userId] : [],
+      ...recordFilter("g.", userId, filters),
       "g.created_at",
       page,
       pageSize,
@@ -1167,7 +1314,7 @@ export function createCultivationService(
     }));
   }
 
-  function listAuditLogs(page = 1, pageSize = 20, userId: string | null = null) {
+  function listAuditLogs(page = 1, pageSize = 20, userId: string | null = null, filters: RecordFilters = {}) {
     return paginatedQuery(
       database,
       `SELECT a.*, admin.display_name AS admin_name, target.display_name AS target_name
@@ -1175,28 +1322,26 @@ export function createCultivationService(
        LEFT JOIN users admin ON admin.user_id = a.admin_user_id
        LEFT JOIN users target ON target.user_id = a.target_user_id`,
       "admin_audit_logs a",
-      userId ? "WHERE a.target_user_id = ?" : "",
-      userId ? [userId] : [],
+      ...recordFilter("a.", userId, filters),
       "a.created_at",
       page,
       pageSize,
     );
   }
 
-  function listLoginLogs(page = 1, pageSize = 20, userId: string | null = null) {
+  function listLoginLogs(page = 1, pageSize = 20, userId: string | null = null, filters: RecordFilters = {}) {
     return paginatedQuery(
       database,
-      "SELECT * FROM login_logs",
+      "SELECT id, user_id, display_name, result, ip_display, user_agent, created_at FROM login_logs",
       "login_logs",
-      userId ? "WHERE user_id = ?" : "",
-      userId ? [userId] : [],
+      ...recordFilter("", userId, filters),
       "created_at",
       page,
       pageSize,
     );
   }
 
-  function listBreakthroughs(userId: string | null, page = 1, pageSize = 20) {
+  function listBreakthroughs(userId: string | null, page = 1, pageSize = 20, filters: RecordFilters = {}) {
     return paginatedQuery(
       database,
       `SELECT h.*, u.display_name, source.name AS from_stage, target.name AS to_stage, approver.display_name AS approved_name
@@ -1206,8 +1351,7 @@ export function createCultivationService(
        LEFT JOIN realm_stages target ON target.id = h.to_stage_id
        LEFT JOIN users approver ON approver.user_id = h.approved_by`,
       "breakthrough_history h",
-      userId ? "WHERE h.user_id = ?" : "",
-      userId ? [userId] : [],
+      ...recordFilter("h.", userId, filters),
       "h.created_at",
       page,
       pageSize,
@@ -1262,6 +1406,7 @@ export function createCultivationService(
     updateRewards,
     updateCapability,
     listUsers,
+    listWalletLedger,
     listLedger,
     listGenerationUsage,
     diagnoseGeneration,
@@ -1523,6 +1668,8 @@ function adjustXp(
   const nextCurrent = Math.max(0, current.current_xp + amount);
   const applied = nextCurrent - current.current_xp;
   const nextTotal = repairedTotal + applied;
+  if (!Number.isSafeInteger(nextCurrent) || !Number.isSafeInteger(nextTotal))
+    throw new CultivationError("修为超出可调整范围");
   database
     .query(
       "UPDATE user_cultivation SET current_xp = ?, total_xp = ?, updated_at = ? WHERE user_id = ?",
@@ -1598,9 +1745,10 @@ function paginatedQuery(
     throw new Error("Invalid order column");
   const safePage = Math.max(1, Math.floor(page));
   const safeSize = Math.max(1, Math.min(50, Math.floor(pageSize)));
+  const tieBreak = orderColumn.endsWith("created_at") ? ", " + orderColumn.replace("created_at", "rowid") + " DESC" : "";
   const items = database
     .query(
-      `${selectFrom} ${where} ORDER BY ${orderColumn} DESC LIMIT ? OFFSET ?`,
+      `${selectFrom} ${where} ORDER BY ${orderColumn} DESC${tieBreak} LIMIT ? OFFSET ?`,
     )
     .all(...params, safeSize, (safePage - 1) * safeSize);
   const total = Number(

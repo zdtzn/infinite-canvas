@@ -163,3 +163,29 @@ describe("administrator image balance intent lifecycle", () => {
         });
     });
 });
+
+test("a page reload asks to confirm the same adjustment until a definitive result", async () => {
+    const db = new Map<string, BalanceInput>();
+    const storage = {
+        read: async (key: string) => db.get(key) ?? null,
+        write: async (key: string, value: BalanceInput) => { db.set(key, value); },
+        remove: async (key: string) => { db.delete(key); },
+    };
+    let first = "";
+    const store = createImageBalanceIntentStore(storage);
+    await expect(store.submit("a", "u", values, async (_id, input) => {
+        first = input.adjustmentId;
+        expect(db.size).toBe(1);
+        throw new TypeError("offline");
+    })).rejects.toThrow("offline");
+    const next = createImageBalanceIntentStore(storage);
+    expect(await next.restore("another", "u")).toBeUndefined();
+    expect(await next.restore("a", "another")).toBeUndefined();
+    expect((await next.restore("a", "u"))?.adjustmentId).toBe(first);
+    await next.submit("a", "u", values, async (_id, input) => {
+        expect(input.adjustmentId).toBe(first);
+        return response(100);
+    });
+    expect(db.size).toBe(0);
+    expect(await createImageBalanceIntentStore(storage).restore("a", "u")).toBeUndefined();
+});
