@@ -18,6 +18,15 @@ export function cleanRecipeConfig({ model, imageModel, quality, imageQuality, im
 
 export type RecipeConfig = ReturnType<typeof cleanRecipeConfig>;
 
+// Account preferences can arrive after IndexedDB. Only the draft owns its choice
+// of model and output settings. Channels and credentials always come from the live account.
+export function applyDraftSettings(defaults: AiConfig, settings?: RecipeConfig): AiConfig {
+    if (!settings) return defaults;
+    const fields = cleanRecipeConfig(settings);
+    const selected = fields.imageModel || fields.model || defaults.imageModel || defaults.model;
+    return { ...defaults, ...fields, model: selected, imageModel: selected };
+}
+
 export function storeReference({ id, name, type, alias, storageKey, thumbnailKey }: RecipeReference) {
     return { id, name, type, alias, storageKey, thumbnailKey };
 }

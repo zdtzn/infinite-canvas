@@ -1,5 +1,7 @@
 import type { NavigateFunction } from "react-router-dom";
 
+import { PUBLIC_MODE } from "@/constant/runtime-config";
+import { applyDraftSettings } from "@/lib/image-recipe";
 import { fetchPrompts } from "@/services/api/prompts";
 import { uploadImage } from "@/services/image-storage";
 import { imageAspectOptions, imageGenerationQualityOptions, imageOutputFormatOptions, imageResolutionOptions } from "@/components/image-settings-panel";
@@ -144,8 +146,15 @@ function listCanvasProjects(input: SiteToolInput) {
     return { total: filtered.length, page, pageSize, items, hint: "用 site_navigate 跳转 /canvas/{id} 打开对应画布" };
 }
 
-function getImageConfig() {
+function workbenchImageConfig() {
     const { config } = useConfigStore.getState();
+    const active = useWorkbenchAgentStore.getState().activeImageSettings;
+    const owner = PUBLIC_MODE ? useUserStore.getState().user?.id : "local";
+    return applyDraftSettings(config, active && active.owner === owner ? active.settings : undefined);
+}
+
+function getImageConfig() {
+    const config = workbenchImageConfig();
     const model = config.imageModel || config.model;
     const resolved = resolveImageModelSettings(config, model);
     const current = resolved.config;
@@ -165,7 +174,7 @@ function getImageConfig() {
 
 function runImageWorkbench(input: SiteToolInput, navigate: NavigateFunction) {
     const configStore = useConfigStore.getState();
-    const candidate = { ...configStore.config };
+    const candidate = { ...workbenchImageConfig() };
     if (typeof input.model === "string" && input.model.trim()) {
         const value = normalizeModelOptionValue(input.model, configStore.config.channels) || input.model;
         candidate.imageModel = value;

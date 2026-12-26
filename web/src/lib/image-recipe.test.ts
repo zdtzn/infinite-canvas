@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import type { ImageGenerationJob } from "@/services/image-generation-runtime";
 import { defaultConfig } from "@/stores/use-config-store";
 import { IMAGE_SUBMISSION_UNCONFIRMED } from "./friendly-error";
-import { assignAliases, changeRecipeReferences, cleanRecipeConfig, duplicateImageJob, removeRecipeReference, resolveReferences, storeReference, type ImageRecipe } from "./image-recipe";
+import { applyDraftSettings, assignAliases, changeRecipeReferences, cleanRecipeConfig, duplicateImageJob, removeRecipeReference, resolveReferences, storeReference, type ImageRecipe } from "./image-recipe";
 
 const refs = assignAliases(["人物", "云海", "服饰"].map((alias, i) => ({
     id: String(i), alias, type: "image/png", name: alias, dataUrl: "blob:abc", storageKey: "image:" + i,
@@ -51,4 +51,27 @@ test("only identical running or uncertain recipes require a new charge confirmat
     expect(duplicateImageJob([job], snapshot, 1)).toBeUndefined();
     job.results[0].error = IMAGE_SUBMISSION_UNCONFIRMED;
     expect(duplicateImageJob([job], snapshot, 1)).toBe(job);
+});
+
+test("a late account preference cannot change a draft's model, cost or original settings", () => {
+    const draft = cleanRecipeConfig({ ...defaultConfig, imageModel: "original::m", count: "1", size: "3:2", imageQuality: "high", imageOutputFormat: "jpeg" });
+    const cloud = { ...defaultConfig, imageModel: "new::m", count: "4", quality: "medium", background: "transparent", canvasImageCount: "7" };
+    const resolved = applyDraftSettings(cloud, draft);
+    expect(cleanRecipeConfig(resolved)).toEqual(draft);
+    expect(resolved.canvasImageCount).toBe("7");
+    expect(resolved.channels).toBe(cloud.channels);
+    expect(applyDraftSettings(cloud, { ...draft, count: "2" }).count).toBe("2");
+    expect(applyDraftSettings(cloud, undefined)).toBe(cloud);
+    expect(cloud.count).toBe("4");
+});
+
+test("stored recipe data cannot replace current channels, access keys or account settings", () => {
+    const stale = { ...cleanRecipeConfig(defaultConfig), baseUrl: "stale", apiKey: "old", channels: [], systemPrompt: "stale", canvasImageCount: "15", imageModel: "retired::m" };
+    const restored = applyDraftSettings(defaultConfig, stale);
+    expect(restored.imageModel).toBe("retired::m");
+    expect(restored.channels).toBe(defaultConfig.channels);
+    expect(restored.apiKey).toBe(defaultConfig.apiKey);
+    expect(restored.baseUrl).toBe(defaultConfig.baseUrl);
+    expect(restored.systemPrompt).toBe(defaultConfig.systemPrompt);
+    expect(restored.canvasImageCount).toBe(defaultConfig.canvasImageCount);
 });

@@ -1,7 +1,6 @@
 import localforage from "localforage";
 import { nanoid } from "nanoid";
-import { assignAliases, cleanRecipeConfig, storeReference, type ImageRecipe, type RecipeReference } from "@/lib/image-recipe";
-import type { AiConfig } from "@/stores/use-config-store";
+import { assignAliases, cleanRecipeConfig, storeReference, type ImageRecipe, type RecipeConfig, type RecipeReference } from "@/lib/image-recipe";
 
 export const imageRecipeStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_recipes", driver: localforage.INDEXEDDB });
 type Category = "draft" | "group" | "star";
@@ -10,7 +9,7 @@ export function recipeKey(owner: string, category: Category, id = "") {
     return `${category}:${encodeURIComponent(owner)}:${id}`;
 }
 
-export function serializeRecipe(recipe: ImageRecipe, config: AiConfig, submitted: boolean, title = "") {
+export function serializeRecipe(recipe: ImageRecipe, config: RecipeConfig, submitted: boolean, title = "") {
     return {
         prompt: recipe.prompt,
         references: recipe.references.map(storeReference),

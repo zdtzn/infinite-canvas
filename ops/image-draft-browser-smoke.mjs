@@ -50,8 +50,22 @@ try {
         await field.press("End");
         await field.pressSequentially(keys);
         await restored("最后一次改动" + keys);
+        // Another tab changes the next default. This draft must keep its own count through a reload.
+        const count = page.locator("input[type=number]:visible").last();
+        assert.equal(await count.inputValue(), "1");
+        const other = await context.newPage();
+        other.setDefaultTimeout(7500);
+        await other.goto(origin + "/image");
+        await other.getByText("已恢复本机草稿", { exact: true }).waitFor();
+        await other.getByRole("button", { name: "4 张", exact: true }).click();
+        await other.getByText("草稿已存本机", { exact: true }).waitFor();
+        assert.equal(await other.locator("input[type=number]:visible").last().inputValue(), "4");
+        await other.close();
+        await restored("最后一次改动" + keys);
+        assert.equal(await count.inputValue(), "1");
         await field.fill("");
         await restored("");
+        assert.equal(await count.inputValue(), "4");
         assert.deepEqual(submissions.filter(path => path.startsWith("/api/jobs")), []);
         await context.close();
         console.log(`PASS: ${width}px (locks: ${locks}) draft survives immediate reload after replacement, rapid typing and clearing`);

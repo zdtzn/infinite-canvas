@@ -168,14 +168,13 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
         setPane(value);
         main.current?.scrollTo({ top: 0 });
     };
-    const effectiveConfig = useEffectiveConfig();
-    const updateConfig = useConfigStore((state) => state.updateConfig);
+    const defaults = useEffectiveConfig();
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const assets = useAssetStore((state) => state.assets);
     const saveAsset = useAssetStore((state) => state.saveAsset);
-    const draft = useImageDraft(historyUserId, effectiveConfig);
-    const { recipe, setRecipe, setPrompt, remember } = draft;
+    const draft = useImageDraft(historyUserId, defaults);
+    const { config: effectiveConfig, updateConfig, adoptAccountSettings, recipe, setRecipe, setPrompt, remember } = draft;
     const { prompt, references } = recipe;
     const adoptText = useCallback((value: string) => { remember(); setPrompt(value); }, [remember, setPrompt]);
     const adoptPrompt = usePromptAdoption(prompt, adoptText, historyUserId);
@@ -615,12 +614,14 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
         if (!draft.ready || !imageCommand || imageCommand.nonce === processedCommandRef.current) return;
         processedCommandRef.current = imageCommand.nonce;
         clearImageCommand();
+        // The Agent has explicitly selected the next run's parameters in the account store.
+        adoptAccountSettings();
         if (typeof imageCommand.prompt === "string") adoptText(imageCommand.prompt);
         if (imageCommand.run) {
             agentTaskIdRef.current = imageCommand.taskId;
             setAutoRunToken((value) => value + 1);
         }
-    }, [draft.ready, imageCommand, clearImageCommand, adoptText]);
+    }, [draft.ready, imageCommand, clearImageCommand, adoptText, adoptAccountSettings]);
 
     useEffect(() => {
         if (!autoRunToken) return;

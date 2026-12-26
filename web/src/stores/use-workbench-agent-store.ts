@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { RecipeConfig } from "@/lib/image-recipe";
 
 // Agent 面板通过该 store 向生图/视频工作台派发命令：设置提示词、并可选自动点击生成。
 // 参数（模型/质量/尺寸/张数等）由 Agent 面板直接写入 use-config-store，工作台页面从 config 读取；
@@ -24,6 +25,7 @@ export type WorkbenchGenerationTask = {
 };
 
 type WorkbenchAgentStore = {
+    activeImageSettings: { owner: string; settings: RecipeConfig } | null;
     imageCommand: WorkbenchCommand | null;
     videoCommand: WorkbenchCommand | null;
     tasks: WorkbenchGenerationTask[];
@@ -38,6 +40,7 @@ let nonce = 0;
 const nextNonce = () => (nonce += 1);
 
 export const useWorkbenchAgentStore = create<WorkbenchAgentStore>((set) => ({
+    activeImageSettings: null,
     imageCommand: null,
     videoCommand: null,
     tasks: [],
@@ -59,7 +62,7 @@ export const useWorkbenchAgentStore = create<WorkbenchAgentStore>((set) => ({
 }));
 
 export function resetWorkbenchAgentSession() {
-    useWorkbenchAgentStore.setState({ imageCommand: null, videoCommand: null, tasks: [] });
+    useWorkbenchAgentStore.setState({ activeImageSettings: null, imageCommand: null, videoCommand: null, tasks: [] });
 }
 
 function createTask(kind: "image" | "video", commandNonce: number, prompt?: string): WorkbenchGenerationTask {
