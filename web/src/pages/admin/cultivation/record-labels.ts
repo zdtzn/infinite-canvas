@@ -28,6 +28,7 @@ export function auditActionLabel(value: string) {
                 "cultivation.realm.update": "更新境界规则",
                 "cultivation.stage.update": "更新阶段规则",
                 "cultivation.capability.update": "调整能力配置",
+                "cultivation.imperial.update": "调整斗帝礼遇",
                 "cultivation.rewards.update": "更新修为奖励",
                 "announcement.create": "创建系统公告",
                 "announcement.publish": "发布系统公告",

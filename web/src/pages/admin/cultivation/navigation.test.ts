@@ -7,6 +7,7 @@ describe("cultivation administrator navigation", () => {
         expect(resolveAdminSection("users")).toBe("users");
         expect(resolveAdminSection("overview")).toBe("overview");
         expect(resolveAdminSection("capabilities")).toBe("capabilities");
+        expect(resolveAdminSection("imperial")).toBe("imperial");
         expect(resolveAdminSection("announcements")).toBe("announcements");
         expect(resolveAdminSection("records")).toBe("records");
     });

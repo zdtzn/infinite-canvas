@@ -170,7 +170,7 @@ export function AppTopNav() {
                                 )}
                             </span>
                             <WorkspaceMenuAction />
-                            <span className="app-top-nav-cultivation-slot inline-flex h-8 w-8 shrink-0 items-center justify-center lg:w-36">
+                            <span className="app-top-nav-cultivation-slot inline-flex h-8 w-8 shrink-0 items-center justify-center lg:w-auto lg:max-w-60">
                                 <CultivationStatusPill />
                             </span>
                             <UserStatusActions showTaskCenter={false} showWorkspaceMenu={false} />

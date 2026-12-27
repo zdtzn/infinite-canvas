@@ -14,9 +14,12 @@ export function distributeDriftWallItems<T>(items: T[], columns: number) {
     return distributed;
 }
 
+// The tilted plane must cover the viewport even at the end of a scroll cycle.
+export const driftWallPlaneScale = 1.7;
+
 export function driftWallCopyCount(columnLength: number, tileUnitHeight: number, containerHeight: number) {
     const copyHeight = Math.max(tileUnitHeight, columnLength * tileUnitHeight);
-    const copies = Math.max(2, Math.ceil((Math.max(containerHeight, tileUnitHeight) * 1.7) / copyHeight) + 1);
+    const copies = Math.max(2, Math.ceil((Math.max(containerHeight, tileUnitHeight) * driftWallPlaneScale) / copyHeight) + 1);
     return { copies, copyHeight };
 }
 

@@ -56,7 +56,7 @@ function renderWithProfile(content: ReactNode, overrides: Partial<CultivationPro
     assert.ok(!ordinary.includes("今日剩余 0 次"));
     const emperor = renderWithProfile(<CultivationStatusPill />, emperorProfile);
     assert.ok(emperor.includes("斗帝 · 诸天至尊"));
-    assert.ok(emperor.includes("查看斗帝身份与帝临设置"));
+    assert.ok(emperor.includes("查看斗帝身份 · 诸天至尊"));
     assert.doesNotMatch(emperor, /灵卷|不限次数|title=/);
 }
 

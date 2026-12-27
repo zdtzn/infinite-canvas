@@ -176,13 +176,25 @@
     container-type: inline-size;
 }
 
+.app-top-nav .cultivation-status-pill { max-width: 100%; }
+
+/* The emperor home has a dark header even when the account uses the light theme. */
+.imperial-app-shell[data-imperial-mode="true"] .app-top-nav :is(.ant-badge button, button.ant-btn-text) {
+    color: var(--foreground);
+}
+
+@container (max-width: 74rem) {
+    .app-top-nav .app-top-nav-brand-text { display: none; }
+    .app-top-nav .app-top-nav-scenes { gap: 0; }
+    .app-top-nav .app-top-nav-scenes > :is(a, button) { padding-inline: 0.375rem; }
+}
+
 @container (max-width: 60rem) {
     .app-top-nav .app-top-nav-mobile-trigger {
         display: inline-flex;
     }
 
-    .app-top-nav .app-top-nav-scenes,
-    .app-top-nav .app-top-nav-brand-text {
+    .app-top-nav .app-top-nav-scenes {
         display: none;
     }
 
@@ -742,67 +754,35 @@ html:not(.dark) .canvas-cinematic-wash {
         filter: drop-shadow(0 0 8px rgb(230 201 126 / 32%));
     }
 
-    .imperial-identity-card {
+    .imperial-pill-loading {
         display: grid;
-        width: 14rem;
-        grid-template-columns: 2.5rem minmax(0, 1fr);
-        gap: 0.75rem;
-        padding: 0.25rem;
-        color: var(--popover-foreground);
+        place-content: center;
+        justify-items: center;
+        gap: .75rem;
+        width: min(368px, 100vw - 28px);
+        height: min(520px, 100dvh - 82px);
+        background: #101521;
+        border-radius: 16px;
+        color: #f3dfad;
     }
 
-    .imperial-identity-card-mark {
+    .imperial-pill-loading a {
         display: grid;
-        width: 2.5rem;
-        height: 2.5rem;
         place-items: center;
-        border: 1px solid rgb(219 186 108 / 36%);
-        border-radius: 999px;
-        color: #e6ca88;
-        background: rgb(219 186 108 / 8%);
+        color: inherit;
+        min-height: 44px;
+        text-decoration: underline;
     }
 
-    .imperial-identity-card-eyebrow {
-        color: #b99a55;
-        font-size: 0.6875rem;
-        font-weight: 650;
-        line-height: 1rem;
-    }
-
-    .imperial-identity-card strong,
-    .imperial-identity-card p,
-    .imperial-identity-card span {
-        display: block;
-    }
-
-    .imperial-identity-card strong {
-        margin-top: 0.125rem;
-        color: #f2dfad;
-        font-size: 1rem;
-        font-weight: 650;
-        line-height: 1.4rem;
-    }
-
-    .imperial-identity-card p {
-        margin: 0;
-        color: var(--muted-foreground);
-        font-size: 0.75rem;
-        line-height: 1.15rem;
-    }
-
-    .imperial-identity-card span {
-        color: var(--muted-foreground);
-        font-size: 0.75rem;
-        line-height: 1.25rem;
-    }
-
-    .imperial-identity-card-divider {
-        height: 1px;
-        margin: 0.625rem 0;
-        background: linear-gradient(90deg, rgb(219 186 108 / 32%), transparent);
+    .cultivation-status-pill.is-imperial-identity::after {
+        content: "";
+        position: absolute;
+        inset: -6px -3px;
     }
 
     .cultivation-status-pill.is-imperial-identity {
+        --cultivation-accent: currentColor;
+        position: relative;
         border-color: rgb(209 177 102 / 38%);
         color: #e4ca8b;
         background: rgb(214 180 99 / 7%);
@@ -833,41 +813,6 @@ html:not(.dark) .canvas-cinematic-wash {
         [data-imperial-mode="true"][data-imperial-effects="full"] .imperial-avatar-menu-trigger.is-active::before {
             animation: imperial-avatar-breathe 3.8s ease-in-out 1;
         }
-    }
-
-    .imperial-mode-preferences {
-        margin-top: 1.5rem;
-        padding-top: 1.25rem;
-        border-top: 1px solid var(--border);
-    }
-
-    .imperial-mode-preferences-heading {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 1rem;
-        color: #9b7a35;
-    }
-
-    .dark .imperial-mode-preferences-heading {
-        color: #e6cc91;
-    }
-
-    .imperial-mode-preferences-heading p,
-    .imperial-mode-preference-row p {
-        margin: 0.25rem 0 0;
-        color: var(--muted-foreground);
-        font-size: 0.75rem;
-        line-height: 1.3rem;
-    }
-
-    .imperial-mode-preference-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-        padding: 0.875rem 0;
-        border-bottom: 1px solid var(--border);
     }
 
     .imperial-app-shell[data-imperial-mode="true"] .imperial-generate-button.ant-btn-primary:not(.ant-btn-dangerous) {
@@ -2084,15 +2029,6 @@ html:not(.dark) .canvas-cinematic-wash {
         max-width: 26rem;
         font-size: 0.8125rem;
         line-height: 1.8;
-    }
-
-    /* 斗帝身份徽章 Popover 内的帝临偏好行 */
-    .imperial-identity-card-pref {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-        padding-top: 0.125rem;
     }
 
     /* 登录 · 踏入修炼之地 */

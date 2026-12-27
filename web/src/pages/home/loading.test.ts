@@ -61,34 +61,40 @@ test("home starts the correct hero without an extra lazy module or duplicate CSS
     expect(source).toContain('fetchPriority="high"');
     expect(routeLoaders).not.toContain("hero-main.webp");
     expect(authGate).toContain("activateUser(status.user, setSession)");
+    expect(authGate).toContain("authUser.imperial?.enabled !== false");
+    expect(authGate).not.toContain("imperialPreferenceKey");
     expect(authGate).toContain('window.location.pathname === "/"');
     expect(authGate).toContain('preload("/images/hero-main.webp"');
     expect(authGate).toContain('preload("/imperial/realm-scene-v2.webp"');
     expect(authGate).toContain('preload("/imperial/realm-scene-mobile-v2.webp"');
     expect(imperialMode).toContain("profile?.realmId ?? user?.realmId");
-    expect(source).toContain("if (!showcaseEnabled) return;");
+    expect(source).toContain("<HomeShowcase");
+    const gallery = readFileSync(new URL("./home-showcase.tsx", import.meta.url), "utf8");
+    expect(gallery).toContain("if (!showcaseEnabled) return;");
     expect(css).not.toContain("/images/hero-main.webp");
     expect(homeCss).toMatch(/\.shj-hero-image\s*\{[^}]*z-index: -2/s);
 });
 
-test("home fades the original scene without repeating an asset or adding animation", () => {
+test("home fades a single scene behind both rows without a duplicate asset or continuous effect", () => {
     const source = readFileSync(new URL("./index.tsx", import.meta.url), "utf8");
     const css = readFileSync(new URL("./home.css", import.meta.url), "utf8");
-    const tail = css.match(/\.home-hero-stage > \.imperial-realm::after\s*\{([^}]+)\}/s)?.[1] || "";
+    const tail = css.match(/\.home-hero-ink-fade\s*\{([^}]+)\}/s)?.[1] || "";
     expect(source.match(/className="home-hero-stage"/g)).toHaveLength(1);
-    expect(source).toContain('className="home-hero-ink-fade" aria-hidden="true"');
+    expect(source.match(/className="home-hero-ink-fade" aria-hidden="true"/g)).toHaveLength(1);
     expect(source).not.toContain('className="shj-scroll-cue"');
-    expect(css).not.toContain(".home-hero-stage::after");
     expect(css).not.toMatch(/url\(/);
     expect(tail).toContain("pointer-events: none");
+    expect(tail).toContain("var(--home-paper)");
     expect(tail).not.toMatch(/animation|filter|will-change/);
+    expect(css).toContain("stroke: none");
 });
 
-test("home bridge overlap adapts to avoid covering the CTA in short windows", () => {
+test("hero actions and the studio rail reserve separate rows even in short windows", () => {
     const css = readFileSync(new URL("./home.css", import.meta.url), "utf8");
-    expect(css).toContain("--home-bridge-overlap: 80px");
-    expect(css).toMatch(/@media \(max-width: 640px\)[\s\S]*?--home-bridge-overlap: 64px/);
-    expect(css).toMatch(/@media \(max-height: 640px\)[\s\S]*?--home-bridge-overlap: 48px/);
-    expect(css).toMatch(/@media \(max-height: 550px\)[\s\S]*?--home-bridge-overlap: 8px/);
-    expect(css).toMatch(/\.home-cultivation-strip\s*\{[^}]*margin-top: calc\(-1 \* var\(--home-bridge-overlap\)\)/s);
+    const rail = css.match(/\.home-studio\s*\{([^}]+)\}/s)?.[1] || "";
+    expect(rail).toContain("position: relative");
+    expect(rail).not.toMatch(/margin(-top|-block)?:\s*(-|calc\(-)|transform/);
+    expect(css).not.toContain("--home-bridge-overlap");
+    expect(css).toMatch(/\.home-hero-stage > :is\(\.shj-hero, \.imperial-realm\)\s*\{[^}]*height: auto;/s);
+    expect(css).toMatch(/@media \(max-height: 500px\)[\s\S]*?\.home-creation-actions/);
 });

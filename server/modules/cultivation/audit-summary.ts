@@ -1,9 +1,11 @@
+import { imperialIntensityLabels, type ImperialEffects } from "../../../shared/imperial-settings";
+
 type Row = Record<string, unknown>;
 const object = (value: unknown) => value && typeof value === "object" && !Array.isArray(value) ? value as Row : {};
 const label = (value: unknown) => typeof value === "string" ? value.trim().slice(0, 64) : "";
 const number = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 const limit = (value: unknown) => value === null ? "不限次" : number(value) !== undefined ? value + " 次" : "";
-const onOff = (active: unknown) => active === 1 ? "开启" : active === 0 ? "关闭" : "";
+const onOff = (active: unknown) => active === 1 || active === true ? "开启" : active === 0 || active === false ? "关闭" : "";
 
 function snapshot(value: unknown) {
   if (typeof value === "string") {
@@ -64,6 +66,14 @@ function describeChanges(action: unknown, before: Row, after: Row) {
       change(name, onOff(before.active), onOff(after.active));
       const added = stages.filter(v => v === true).length, removed = stages.filter(v => v === false).length;
       if (added || removed) lines.push(`${name} 新增 ${added} 个阶段，移除 ${removed} 个阶段`);
+      break;
+    }
+    case "cultivation.imperial.update": {
+      const intensity = (value: unknown) => typeof value === "string" && Object.hasOwn(imperialIntensityLabels, value)
+        ? imperialIntensityLabels[value as ImperialEffects] : undefined;
+      change("帝临模式", onOff(before.enabled), onOff(after.enabled));
+      change("入场礼遇", onOff(before.welcome), onOff(after.welcome));
+      change("动效强度", intensity(before.intensity), intensity(after.intensity));
       break;
     }
     case "cultivation.rewards.update":

@@ -6,22 +6,25 @@ import { pathToFileURL } from "node:url";
 
 const [base, id] = process.argv.slice(2);
 assert.match(base || "", /^http:\/\/127\.0\.0\.1:\d+$/);
-const cookies = readFileSync(0, "utf8").split("; ").map((pair) => {
+const sessions = JSON.parse(readFileSync(0, "utf8"));
+assert.deepEqual(sessions.map(row => row.width), [1440, 390]);
+const cookies = cookie => cookie.split("; ").map((pair) => {
     const split = pair.indexOf("=");
     return { name: pair.slice(0, split), value: pair.slice(split + 1), url: base };
 });
 const { chromium } = await import(process.env.PROMPT_QA_PLAYWRIGHT ? pathToFileURL(process.env.PROMPT_QA_PLAYWRIGHT).href : "playwright");
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
-    for (const width of [1440, 390]) {
+    for (const { width, cookie, userId } of sessions) {
         const mobile = width < 600;
         const context = await browser.newContext({ baseURL: base, viewport: { width, height: 860 }, isMobile: mobile, hasTouch: mobile, serviceWorkers: "block" });
-        await context.addCookies(cookies);
+        await context.addCookies(cookies(cookie));
         await context.route("**/*", (route) => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
         const page = await context.newPage();
         page.setDefaultTimeout(8000);
         const errors = [];
         page.on("pageerror", (error) => errors.push(error.message));
+        page.on("response", (response) => { if (response.status() === 429) errors.push("rate limited " + new URL(response.url()).pathname); });
         const api = "/api/admin/cultivation/";
         async function read(path) {
             const response = await context.request.get(api + path);
@@ -117,6 +120,114 @@ try {
         } finally {
             await threshold(first.requiredXp);
         }
+        await page.goto("/admin/cultivation?tab=imperial");
+        const mode = page.getByRole("switch", { name: "帝临模式" });
+        const welcome = page.getByRole("switch", { name: "入场礼遇" });
+        await mode.waitFor();
+        assert(await mode.isChecked() && await welcome.isChecked());
+        assert(await page.getByRole("radio", { name: "盛典" }).isChecked());
+        await page.getByRole("radio", { name: "静默" }).check();
+        assert(await welcome.isDisabled());
+        await mode.click();
+        assert(await page.getByRole("radio", { name: "日常" }).isDisabled());
+        assert(await button("保存更改").isDisabled());
+        assert.equal((await read("config")).imperial.enabled, true, "the preview is a draft");
+        const save = async (reason) => {
+            await page.getByLabel("修改原因").fill(reason);
+            const saved = page.waitForResponse(r => r.url().endsWith("/imperial") && r.request().method() === "PUT");
+            await button("保存更改").click();
+            assert.equal((await saved).status(), 200);
+            await page.getByText("尚未修改").waitFor();
+        };
+        await save("暂停专属动效");
+        await page.goto("/");
+        await page.locator(".home-hero-stage .shj-hero").waitFor();
+        await button(/查看斗帝身份/).click();
+        const card = page.getByRole("region", { name: "斗帝身份" });
+        await card.waitFor();
+        assert.equal(await card.getByRole("switch").count(), 0);
+        assert.equal(await card.locator(".imperial-emblem").getAttribute("data-effects"), "silent");
+        await page.keyboard.press("Escape");
+        await card.waitFor({ state: "detached" });
+        await page.goto("/admin/cultivation?tab=imperial");
+        await button("恢复默认").click();
+        assert.equal((await read("config")).imperial.enabled, false);
+        await save("恢复全站默认");
+        await page.addInitScript((operator) => {
+            localStorage.setItem("infinite-canvas:imperial:mode:" + operator, "false");
+            localStorage.setItem("infinite-canvas:imperial:intensity:" + operator, "silent");
+        }, userId);
+        let coverRequests = 0;
+        await page.route("**/api/prompt-index/covers?*", route => {
+            coverRequests++;
+            const ids = new URL(route.request().url()).searchParams.getAll("sourceId");
+            const items = Array.from({ length: 51 }, (_, i) => ({
+                sourceId: ids[0], id: "cover" + i, title: "山水" + i, coverUrl: "/logo.svg?cover=" + i,
+            }));
+            return route.fulfill({ json: { items, enabledSourceIds: ids, indexedSourceIds: ids } });
+        });
+        await page.goto("/");
+        await page.locator(".home-hero-stage .imperial-realm").waitFor();
+        const checkLayout = () => page.evaluate(() => {
+            const actions = document.querySelector(".home-creation-actions").getBoundingClientRect();
+            const rail = document.querySelector(".home-studio").getBoundingClientRect();
+            const gallery = document.querySelector(".home-showcase").getBoundingClientRect();
+            const main = document.querySelector(".home-page");
+            return actions.bottom < rail.top && rail.bottom < gallery.top && main.scrollWidth <= main.clientWidth;
+        });
+        assert(await checkLayout());
+        await button(/查看斗帝身份/).click();
+        await card.waitFor();
+        const bounds = await card.boundingBox();
+        assert(bounds.x >= 8 && bounds.x + bounds.width <= width - 8 && bounds.y + bounds.height < 860);
+        assert.equal(await card.locator(".imperial-emblem").getAttribute("data-effects"), "full");
+        await button("收起斗帝身份").click();
+        await card.waitFor({ state: "detached" });
+        assert.equal(coverRequests, 0, "no covers before the gallery enters the viewport");
+        await page.locator(".home-page").evaluate(el => { el.scrollTop = el.scrollHeight; });
+        await button("暂停精选画卷").click();
+        await button("播放精选画卷").waitFor();
+        await page.waitForFunction(() => [...document.querySelectorAll(".drift-wall__tile")].every(el => el.querySelector("img")));
+        const points = await page.locator(".drift-wall").evaluate(wall => {
+            const area = wall.getBoundingClientRect();
+            return [...wall.querySelectorAll(".drift-wall__tile")].flatMap(tile => {
+                const { x, y, width, height } = tile.getBoundingClientRect();
+                const cx = Math.round(x + width / 2), cy = Math.round(y + height / 2);
+                if (cx < area.left + 8 || cx > area.right - 8 || cy < area.top + 40 || cy > area.bottom - 40) return [];
+                const hit = document.elementFromPoint(cx, cy)?.closest(".drift-wall__tile");
+                return [{ cx, cy, correct: hit === tile, alt: tile.querySelector("img").alt }];
+            });
+        });
+        assert(points.length && points.every(p => p.correct), "the 3D tracks must not intercept clicks on their tiles");
+        const scrollTop = () => page.locator(".home-page").evaluate(el => el.scrollTop);
+        const beforePreview = await scrollTop();
+        const { cx, cy, alt } = points[0];
+        if (mobile) await page.touchscreen.tap(cx, cy);
+        else await page.mouse.click(cx, cy);
+        const image = page.locator("img.ant-image-preview-img").first();
+        await image.waitFor();
+        assert.equal(await image.getAttribute("alt"), alt);
+        await page.keyboard.press("Escape");
+        await image.waitFor({ state: "hidden" });
+        assert.equal(await scrollTop(), beforePreview);
+        await page.getByRole("link", { name: "查看功法楼" }).focus();
+        await page.keyboard.press("Tab");
+        await page.locator(".drift-wall--keyboard").waitFor();
+        assert(await page.evaluate(() => {
+            const tile = document.activeElement;
+            const rect = tile.getBoundingClientRect();
+            return tile.classList.contains("drift-wall__tile")
+                && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest(".drift-wall__tile") === tile;
+        }), "keyboard focus must be on a visible tile");
+        await page.keyboard.press("Shift+Tab");
+        await page.locator(".drift-wall--keyboard").waitFor({ state: "detached" });
+        await button("播放精选画卷").click();
+        await page.locator(".home-page").evaluate(el => { el.scrollTop = 0; });
+        if (mobile) {
+            await page.setViewportSize({ width: 844, height: 390 });
+            assert(await checkLayout());
+        }
+        console.log(`PASS: ${width}px imperial policy, defaults, legacy preferences, nameplate, homepage spacing and gallery preview`);
         assert.deepEqual(errors, []);
         await context.close();
         console.log(`PASS: ${width}px real browser, durable balance replay, exact model, usage and rule-change rollback`);

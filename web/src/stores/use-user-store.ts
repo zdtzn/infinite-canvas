@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { ImperialSettings } from "../../../shared/imperial-settings";
 
 export type LocalUser = {
     id: string;
@@ -7,6 +8,7 @@ export type LocalUser = {
     avatarUrl: string;
     admin?: boolean;
     realmId?: string;
+    imperial?: ImperialSettings;
 };
 
 type UserStore = {

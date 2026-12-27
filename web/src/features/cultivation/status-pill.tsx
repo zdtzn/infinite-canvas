@@ -1,9 +1,9 @@
-import { type CSSProperties, Suspense, useState } from "react";
+import { type CSSProperties, type ReactNode, useId, useRef, useState } from "react";
 import { Popover } from "antd";
 import { Link } from "react-router-dom";
 
 import { cn } from "@/lib/utils";
-import { lazyRoute } from "@/lib/lazy-route";
+import type { CultivationProfile } from "@/services/server-api";
 import { useUserStore } from "@/stores/use-user-store";
 
 import { isDouEmperorRealm } from "./imperial-mode";
@@ -13,18 +13,11 @@ import { useCultivationProfile } from "./queries";
 import { cultivationAccentColor, cultivationStageLabel, imageQuotaText } from "./utils";
 import "./cultivation-visuals.css";
 
-const ImperialIdentity = lazyRoute(() => import("./imperial-identity"));
+type IdentityComponent = typeof import("./imperial-identity").default;
 
-/**
- * 顶部身份徽章。
- * 普通境界:境界 pill,点击进命宫。
- * 斗帝:金态「斗帝 · 诸天至尊」,Popover 内含身份卡与帝临偏好开关
- * (合并原 ImperialModeBadge 的入口,顶部不再挂两个徽章)。
- */
 export function CultivationStatusPill() {
-    const { data } = useCultivationProfile();
+    const { data, isError } = useCultivationProfile();
     const user = useUserStore((state) => state.user);
-    const [identityOpen, setIdentityOpen] = useState(false);
     if (!data && !user) return null;
     // The verified session can supply identity while the live profile loads;
     // balances and entitlements must still come from the profile.
@@ -34,13 +27,13 @@ export function CultivationStatusPill() {
     const accentColor = cultivationAccentColor(data?.color ?? "#c9a86a");
     const statusClassName = cn(
         "cultivation-status-pill inline-flex size-8 shrink-0 items-center justify-center rounded-md border text-sm font-medium lg:h-8 lg:w-auto lg:min-w-0 lg:gap-2 lg:px-2.5",
-        isDouEmperor ? "is-imperial-identity !text-[#e4ca8b] hover:!text-[#f3dfad]" : "!text-stone-700 hover:!text-stone-950 dark:!text-stone-200 dark:hover:!text-white",
+        isDouEmperor ? "is-imperial-identity !text-[#78531f] hover:!text-[#533607] dark:!text-[#e4ca8b] dark:hover:!text-[#f3dfad]" : "!text-stone-700 hover:!text-stone-950 dark:!text-stone-200 dark:hover:!text-white",
     );
     const statusContent = (
         <>
             {isDouEmperor ? <ImperialSeal className="size-7" decorative /> : <RealmIcon iconKey={data?.iconKey ?? "Sparkles"} className="size-3.5 shrink-0" />}
             <span className="cultivation-status-copy hidden max-w-32 truncate lg:block">{label}</span>
-            {!isDouEmperor && quota ? <span className="cultivation-status-copy hidden text-xs text-stone-400 lg:block dark:text-stone-500">{quota}</span> : null}
+            {!isDouEmperor && quota ? <span className="cultivation-status-copy hidden max-w-40 shrink-0 truncate text-xs text-stone-600 lg:block dark:text-stone-300">{quota}</span> : null}
         </>
     );
 
@@ -51,28 +44,61 @@ export function CultivationStatusPill() {
             </Link>
         );
 
+    return <ImperialPill key={data?.userId ?? user?.id} className={statusClassName} data={data} isError={isError}>{statusContent}</ImperialPill>;
+}
+
+function ImperialPill({ className, children, data, isError }: { className: string; children: ReactNode; data?: CultivationProfile; isError: boolean }) {
+    const [open, setOpen] = useState(false);
+    const [Identity, setIdentity] = useState<IdentityComponent | null>();
+    const trigger = useRef<HTMLButtonElement>(null);
+    const id = useId();
+    const toggle = (next: boolean) => {
+        setOpen(next);
+        if (next && !Identity) {
+            // Start on the first click. Render as soon as the module arrives,
+            // without delaying the card behind a suspense fallback.
+            setIdentity(undefined);
+            void import("./imperial-identity").then(({ default: Card }) => setIdentity(() => Card), () => setIdentity(null));
+        }
+    };
+    const close = () => {
+        setOpen(false);
+        trigger.current?.focus({ preventScroll: true });
+    };
     return (
         <Popover
             placement="bottom"
             trigger="click"
-            open={identityOpen}
-            onOpenChange={setIdentityOpen}
-            color="#141416"
-            styles={{ container: { border: "1px solid rgb(210 192 146 / 16%)", borderRadius: 12, boxShadow: "0 16px 48px rgb(0 0 0 / 32%)" } }}
+            arrow={false}
+            open={open}
+            onOpenChange={toggle}
+            destroyOnHidden
+            styles={{ container: { background: "transparent", padding: "12px 14px 0", boxShadow: "none" } }}
             content={
-                <Suspense
-                    fallback={
-                        <div className="flex h-80 w-64 items-center justify-center text-sm text-[#dac395]" role="status">
-                            帝印展开中...
-                        </div>
+                <div id={id} onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                        event.stopPropagation();
+                        close();
                     }
-                >
-                    {identityOpen ? <ImperialIdentity onClose={() => setIdentityOpen(false)} /> : <span />}
-                </Suspense>
+                }} onBlur={(event) => {
+                    const next = event.relatedTarget;
+                    if (next && next !== trigger.current && !event.currentTarget.contains(next)) setOpen(false);
+                }}>
+                    {open && (Identity ? (
+                        <Identity data={data} isError={isError} onClose={close} />
+                    ) : Identity === null ? (
+                        <div className="imperial-pill-loading" role="alert">
+                            <span>名牌暂时无法展开</span>
+                            <Link to="/cultivation" onClick={close} autoFocus>进入命宫</Link>
+                        </div>
+                    ) : <div role="status" className="imperial-pill-loading">帝印展开中…</div>)}
+                </div>
             }
         >
-            <button type="button" data-imperial-destination="" className={statusClassName} style={{ "--cultivation-accent": accentColor } as CSSProperties} aria-label="查看斗帝身份与帝临设置">
-                {statusContent}
+            <button type="button" ref={trigger} data-imperial-destination="" className={className}
+                aria-label="查看斗帝身份 · 诸天至尊" aria-expanded={open} aria-controls={open ? id : undefined}
+                onKeyDown={(event) => { if (open && event.key === "Escape") close(); }}>
+                {children}
             </button>
         </Popover>
     );

@@ -1,228 +1,58 @@
-.home-wordmark {
-    width: min(100%, 848px);
-    line-height: 0;
-}
-
-.home-wordmark img {
-    display: block;
-    width: 100%;
-    height: auto;
-}
-
 .home-page {
-    --home-scene-fade: clamp(280px, 38svh, 420px);
-    --home-bridge-overlap: 80px;
+    --home-paper: #f8f6f0;
+    --home-surface: #fffdf8;
+    --home-ink: #2b2924;
+    --home-soft: #706456;
+    --home-gold: #865b24;
+    --home-rule: #b5935f55;
+    --home-ridge: #c2a16a;
+    --home-gutter: clamp(16px, 4.6vw, 72px);
+    --home-width: min(1136px, 100% - 2 * var(--home-gutter));
+    --home-gap: clamp(38px, 7svh, 88px);
+    --home-strip: 110px;
+    --home-breath: 28px;
+    --home-shadow: 0 14px 32px #61472812;
+    background: var(--home-paper);
+    color: var(--home-ink);
+    overscroll-behavior: contain;
 }
-
+.dark .home-page, .home-page.home-page--imperial {
+    --home-paper: #101214;
+    --home-surface: #191c1f;
+    --home-ink: #f4eee3;
+    --home-soft: #b9b5ac;
+    --home-gold: #e2bf85;
+    --home-rule: #dcc18c42;
+    --home-ridge: #725c3c;
+    --home-shadow: 0 12px 36px #0003;
+}
+.home-page.home-page--imperial {
+    --home-paper: #0e1117;
+    --home-surface: #171c25;
+    --home-ink: #fff4d9;
+    --home-ridge: #957444;
+}
 .home-hero-stage {
     position: relative;
     isolation: isolate;
+    overflow: hidden;
+    padding-bottom: var(--home-breath);
+    background: #10151c;
 }
-
-/* Fade the original scene once; a second cropped scene makes the seam visible. */
-.home-hero-ink-fade,
-.home-hero-stage > .imperial-realm::after {
-    content: "";
-    position: absolute;
-    inset: auto 0 0;
-    z-index: 0;
-    height: var(--home-scene-fade);
-    background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--background) 12%, transparent) 28%, color-mix(in srgb, var(--background) 42%, transparent) 55%, color-mix(in srgb, var(--background) 76%, transparent) 78%, color-mix(in srgb, var(--background) 95%, transparent) 94%, var(--background));
-    pointer-events: none;
-}
-
-.home-hero-flow,
-.home-page--imperial .imperial-realm-footer::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    bottom: calc(var(--home-bridge-overlap) + 16px);
-    z-index: 1;
-    width: 1px;
-    height: 32px;
-    background: linear-gradient(180deg, rgb(212 191 146 / 28%), transparent);
-    pointer-events: none;
-}
-
-.home-page--imperial .imperial-realm-footer {
-    bottom: calc(var(--home-bridge-overlap) + 24px);
-    color: rgb(173 191 182 / 55%);
-}
-
-.home-page--imperial .imperial-realm-footer > svg {
-    display: none;
-}
-
-.home-page--imperial .imperial-realm-footer::after {
-    top: calc(100% + 8px);
-    bottom: auto;
-}
-
-.home-cultivation-strip {
-    position: relative;
-    z-index: 2;
-    margin-top: calc(-1 * var(--home-bridge-overlap));
-    border: 0;
-    background: transparent;
-}
-
-.home-cultivation-inner {
-    position: relative;
-    min-height: 84px;
-    padding-top: 14px;
-    padding-bottom: 20px;
-    row-gap: 8px;
-    letter-spacing: 0;
-}
-
-.home-cultivation-identity {
-    min-width: 0;
-    flex: 1 1 240px;
-}
-
-.home-cultivation-identity > div {
-    min-width: 0;
-}
-
-.home-page--imperial .home-cultivation-identity .font-display {
-    color: #e7dfcd;
-    letter-spacing: 0;
-}
-
-.home-page--imperial .home-cultivation-description {
-    color: #a9aeab;
-}
-
-.home-cultivation-link {
-    min-height: 44px;
-    color: #d4bf92;
-    letter-spacing: 0;
-}
-
-.home-page--imperial .home-cultivation-link:hover {
-    color: #f3ead6;
-}
-
-.home-showcase {
-    position: relative;
-    z-index: 1;
-    padding-top: 20px;
-}
-
-.home-hero-stage + .home-showcase {
-    padding-top: 36px;
-}
-
-@media (max-width: 640px) {
-    .home-page {
-        --home-bridge-overlap: 64px;
-    }
-    .home-page--imperial .imperial-realm-footer {
-        display: none;
-    }
-    .home-cultivation-inner {
-        padding-bottom: 16px;
-    }
-    .home-showcase {
-        padding-top: 16px;
-    }
-    .home-hero-stage + .home-showcase {
-        padding-top: 28px;
-    }
-}
-
-@media (max-height: 640px) {
-    .home-page {
-        --home-bridge-overlap: 48px;
-    }
-    .home-page--imperial .imperial-realm-footer,
-    .home-hero-flow {
-        display: none;
-    }
-}
-
-/* On landscape phones the original Hero leaves almost no space below its CTA. */
-@media (max-height: 550px) {
-    .home-page {
-        --home-bridge-overlap: 8px;
-    }
-}
-
-@keyframes home-enter-rise {
-    from {
-        opacity: 0;
-        filter: blur(4px);
-        transform: translateY(18px);
-    }
-    to {
-        opacity: 1;
-        filter: blur(0);
-        transform: translateY(0);
-    }
-}
-
-@keyframes home-enter-fade {
-    from {
-        opacity: 0;
-    }
-    to {
-        opacity: 1;
-    }
-}
-
-@keyframes home-enter-stamp {
-    from {
-        opacity: 0;
-        transform: scale(1.7) rotate(-10deg);
-    }
-    to {
-        opacity: 1;
-        transform: scale(1) rotate(-2deg);
-    }
-}
-
-.home-enter-rise {
-    animation: home-enter-rise 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.home-enter-fade {
-    animation: home-enter-fade 800ms ease-out both;
-}
-
-.home-enter-stamp {
-    animation: home-enter-stamp 400ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.home-enter-delay-1 {
-    animation-delay: 50ms;
-}
-
-.home-enter-delay-2 {
-    animation-delay: 150ms;
-}
-
-.home-enter-delay-3 {
-    animation-delay: 250ms;
-}
-
-.home-enter-delay-4 {
-    animation-delay: 350ms;
-}
-
-.home-enter-delay-5 {
-    animation-delay: 450ms;
-}
-
-.home-enter-delay-6 {
-    animation-delay: 550ms;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .home-enter-rise,
-    .home-enter-fade,
-    .home-enter-stamp {
-        animation: none;
-    }
+/* Keep the artwork behind both the heading and the links. Each row reserves its
+   own height, including when the creation actions wrap or text size changes. */
+.home-hero-stage > :is(.shj-hero, .imperial-realm) {
+    position: static;
+    isolation: auto;
+    display: grid;
+    place-items: center;
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    min-height: clamp(475px, 100svh - 256px, 830px);
+    max-height: none;
+    padding: clamp(58px, 10svh, 125px) 0 var(--home-gap);
+    overflow: visible;
+    background: none;
 }
 .shj-hero-image {
     position: absolute;
@@ -234,16 +64,283 @@
     object-position: center 58%;
     pointer-events: none;
 }
-
-/* Keep the realm as a quiet status beside the primary creation action. */
-@media (max-width: 640px) {
-    .home-realm-summary { max-width: 100%; gap: 10px; }
-    .home-realm-summary .shj-hero-realm-label { white-space: nowrap; font-size: 12px; letter-spacing: .1em; }
-    .home-realm-summary .shj-seal-lg { min-width: 0; padding: 7px 12px; white-space: nowrap; font-size: 18px; letter-spacing: .08em; border-width: 1px; box-shadow: none; }
+.home-hero-stage .shj-hero::before {
+    background: linear-gradient(180deg, #0b101b73, #0b101b44 40%, #0d1218b5 80%, #0d1218dd);
 }
-:root:not(.dark) .home-cultivation-link,
-:root:not(.dark) .home-section-action { color: var(--foreground); }
-:root:not(.dark) .home-cultivation-identity .font-display { color: var(--foreground); }
-:root:not(.dark) .home-cultivation-description { color: var(--muted-foreground); }
+.home-hero-stage .imperial-realm-scene img { object-position: center 35%; }
+.home-hero-stage .imperial-realm-veil {
+    background: linear-gradient(180deg, #10131905, #10131918 50%, #10131988 75%, #101319ec);
+}
+.home-hero-ink-fade {
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 1;
+    height: calc(var(--home-strip) + var(--home-gap) + var(--home-breath));
+    background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--home-paper) 15%, transparent) 24%, var(--home-paper) calc(100% - var(--home-breath)));
+    pointer-events: none;
+}
+.home-hero-ink-fade svg {
+    position: absolute;
+    width: 100%;
+    height: calc(100% - var(--home-breath));
+    inset: 0;
+    stroke: color-mix(in srgb, var(--home-ridge) 72%, transparent);
+    stroke-width: .8;
+}
+.home-hills-back { fill: var(--home-paper); opacity: .18; stroke: none; }
+.home-hills-front { fill: var(--home-paper); opacity: .32; stroke: none; }
+.home-heading, .home-hero-stage .imperial-realm-heading {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: min(100%, 830px);
+    padding: 0 22px;
+    text-align: center;
+    text-shadow: 0 2px 5px #040911, 0 3px 15px #040911aa;
+}
+.home-heading::before {
+    content: "";
+    position: absolute;
+    inset: 0 -6%;
+    z-index: -1;
+    background: radial-gradient(ellipse, #0a101c85, transparent 70%);
+    pointer-events: none;
+}
+.home-heading .shj-hero-eyebrow { color: #f8d9a2; letter-spacing: .46em; }
+.home-hero-stage .imperial-realm-seal {
+    width: clamp(60px, 9.5svh, 106px);
+    height: auto;
+    aspect-ratio: 1;
+    margin: 0 0 6px;
+}
+.home-hero-stage .imperial-realm-rank { font-size: 14px; color: #fce0a6; letter-spacing: .17em; }
+.home-hero-stage .imperial-realm-rank i { background: linear-gradient(90deg, transparent, #ffdb91); opacity: .9; width: 52px; }
+.home-hero-stage .imperial-realm-rank i:last-child { transform: scaleX(-1); }
+.home-wordmark, .home-hero-stage .imperial-realm h1.imperial-realm-wordmark {
+    width: min(100%, 77svh, 740px);
+    line-height: 0;
+    margin: clamp(10px, 1.5svh, 20px) 0;
+}
+.home-wordmark { width: min(100%, 86svh, 760px); }
+.home-wordmark img { display: block; width: 100%; height: auto; }
+.home-heading p, .home-hero-stage .imperial-realm-heading > p {
+    margin: 0;
+    color: #fff4de;
+    font-size: clamp(18px, 2.3svh, 23px);
+    letter-spacing: .22em;
+    text-indent: .22em;
+    line-height: 1.65;
+    text-wrap: balance;
+}
+.home-creation-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: stretch;
+    gap: 16px;
+    margin-top: clamp(24px, 4svh, 44px);
+    max-width: 100%;
+    text-shadow: none;
+}
+.home-creation-actions > :is(.home-create, .home-resume) {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 52px;
+    min-width: 184px;
+    padding: 6px 26px;
+    font-size: 16px;
+    cursor: pointer;
+}
+.home-creation-actions .home-resume {
+    border-radius: 10px;
+    border: 1px solid #ebd7ab87;
+    color: #fff2d8;
+    background: #101419c9;
+    transition: background-color .18s, border-color .18s;
+}
+.home-resume:hover { background: #24211de6; border-color: #efd7a1; }
+.home-page :is(a, button):focus-visible { outline: 2px solid var(--home-gold); outline-offset: 3px; }
+.home-creation-actions :is(a, button):focus-visible { outline-color: #ffe9b5; }
+.home-studio {
+    position: relative;
+    z-index: 2;
+    width: var(--home-width);
+    margin-inline: auto;
+    min-height: var(--home-strip);
+    display: flex;
+    align-items: stretch;
+    padding: 12px;
+    background:
+        linear-gradient(110deg, #bf965315, transparent 37%),
+        var(--home-surface);
+    border: 1px solid var(--home-rule);
+    box-shadow: inset 0 0 0 4px var(--home-surface), inset 0 0 0 5px color-mix(in srgb, var(--home-rule) 52%, transparent), var(--home-shadow);
+    border-radius: 16px;
+}
+.home-studio > div {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex: 1;
+    min-width: 0;
+}
+.home-studio a {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: clamp(10px, 1.2vw, 18px);
+    padding: 10px clamp(16px, 2vw, 32px);
+    border-radius: 9px;
+    color: var(--home-ink);
+    transition: background-color .18s;
+}
+.home-studio a:hover { background: color-mix(in srgb, var(--home-gold) 9%, transparent); }
+.home-studio a:hover > svg:last-child { opacity: 1; }
+.home-studio a > :is(span, svg) { min-width: 0; }
+.home-studio :is(strong, small) { display: block; line-height: 1.5; }
+.home-studio strong { font-size: 18px; font-weight: 580; letter-spacing: .08em; }
+.home-studio small { margin-top: 4px; font-size: 13px; color: var(--home-soft); }
+.home-studio a > svg { flex: none; color: var(--home-gold); }
+.home-studio a > svg:last-child { margin-inline-start: auto; opacity: .7; }
+.home-studio > div a:not(:first-child)::before, .home-studio-profile::before {
+    content: "";
+    position: absolute;
+    inset: 20% auto 20% 0;
+    width: 1px;
+    background: linear-gradient(transparent, var(--home-rule) 18% 82%, transparent);
+}
+.home-studio-profile { width: 31%; }
+.home-studio-profile::before { left: auto; right: 0; }
+.home-studio-profile strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.home-studio-link { display: inline-flex; align-items: center; margin-left: auto; color: var(--home-gold); font-size: 13px; flex: none; }
+.home-page--imperial .home-studio-stamp { background: #231f19; color: #ffdc9c; border-color: #c6a162; box-shadow: inset 0 0 0 2px var(--home-surface), inset 0 0 0 3px #94734766; }
+.home-studio-stamp {
+    flex: none;
+    display: grid;
+    place-content: center;
+    writing-mode: vertical-rl;
+    width: 32px;
+    height: 48px;
+    border: 1px solid #ac4230;
+    box-shadow: inset 0 0 0 2px var(--home-surface);
+    border-radius: 5px;
+    background: #aa422f;
+    color: #fff1d8;
+    letter-spacing: .1em;
+    font-size: 15px;
+}
+.home-showcase { width: var(--home-width); margin: 6px auto 0; padding-bottom: 4rem; }
+.home-showcase header { display: flex; align-items: center; gap: 18px; }
+.home-showcase h2 { color: var(--home-ink); font-size: clamp(24px, 2.15vw, 32px); margin: 0; font-weight: 560; letter-spacing: .1em; }
+.home-showcase header i { position: relative; flex: 1; height: 1px; background: linear-gradient(90deg, var(--home-rule), transparent); }
+.home-showcase header i::before {
+    content: "";
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    background: var(--home-gold);
+    transform: translateY(-2.5px) rotate(45deg);
+}
+.home-section-action, .home-gallery-toggle {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+    gap: 8px;
+    border-radius: 8px;
+    color: var(--home-gold);
+    font-size: 14px;
+    cursor: pointer;
+}
+.home-section-action:hover, .home-gallery-toggle:hover { color: var(--home-ink); }
+.home-gallery { margin-top: 14px; height: clamp(480px, 73svh, 660px); }
+.home-gallery:has(.home-gallery-state[aria-busy="false"]) { height: auto; }
+.home-gallery-state {
+    min-height: 236px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .85rem;
+    flex-direction: column;
+    padding: 24px;
+    text-align: center;
+    color: var(--home-soft);
+    border: 1px dashed var(--home-rule);
+    border-radius: 16px;
+    font-size: 14px;
+}
 
-.home-hero-stage .shj-btn-ghost { color: #edede6; }
+@media (max-width: 1050px) {
+    .home-studio > div a > svg:last-child { display: none; }
+    .home-studio > div a { justify-content: center; padding-inline: 10px; }
+    .home-studio-profile { width: 34%; }
+    .home-studio :is(.home-studio-profile, a) { gap: 10px; }
+    .home-studio strong { font-size: 17px; }
+    .home-studio small { font-size: 12px; }
+}
+@media (max-width: 850px) {
+    .home-page { --home-strip: 165px; --home-gap: clamp(32px, 6svh, 66px); }
+    .home-hero-stage > :is(.shj-hero, .imperial-realm) { min-height: clamp(390px, 80svh - 124px, 740px); }
+    .home-studio { flex-direction: column; padding: 9px 12px; }
+    .home-studio-profile { width: 100%; padding: 8px 14px; }
+    .home-studio-profile::before { width: 100%; height: 1px; inset: auto 0 0; background: var(--home-rule); }
+    .home-studio-profile small { margin-top: 1px; }
+    .home-studio > div a { gap: 12px; }
+    .home-studio a:focus-visible { outline-offset: -2px; }
+    .home-studio-stamp { height: 43px; width: 29px; font-size: 14px; }
+}
+@media (max-width: 640px) {
+    .home-heading, .home-hero-stage .imperial-realm-heading { padding-inline: 16px; }
+    .home-heading .shj-hero-eyebrow { font-size: 11px; letter-spacing: .35em; gap: 10px; }
+    .home-hero-stage .imperial-realm-rank { font-size: 13px; }
+    .home-creation-actions { display: grid; width: min(100%, 398px); grid-template-columns: 1.15fr 1fr; gap: 10px; }
+    .home-creation-actions > :is(.home-create,.home-resume) { min-width: 0; min-height: 48px; padding: 5px; font-size: 14px; }
+    .home-creation-actions .specular-button__label { gap: 6px; }
+    .home-creation-actions .specular-button__label svg:last-child { display: none; }
+    .home-resume small { max-width: min(100%, 36vw); }
+    .home-heading p, .home-hero-stage .imperial-realm-heading > p { font-size: 17px; }
+    .home-hero-stage .imperial-realm-seal { width: clamp(54px, 9.5svh, 86px); }
+    .home-hero-stage .imperial-realm h1.imperial-realm-wordmark, .home-wordmark { width: 100%; margin: 20px 0; }
+    .home-hero-stage .imperial-realm-scene img { object-position: center 40%; }
+    .home-hero-stage .imperial-realm-veil { background: linear-gradient(180deg, #1013190a, #1013192e 45%, #101319aa 76%, #101319ee); }
+    .home-hero-stage .shj-hero::before { background: linear-gradient(180deg, #0a101c35, #11172424 30%, #121720a8 70%, #10141c); }
+    .home-studio > div a { flex-direction: column; gap: 5px; padding-block: 12px 7px; }
+    .home-studio > div strong { font-size: 15px; }
+    .home-studio > div small { display: none; }
+    .home-studio > div a > svg { width: 22px; height: 22px; }
+    .home-studio-profile strong { font-size: 16px; }
+    .home-hero-ink-fade svg { width: 140%; left: -20%; }
+    .home-showcase { margin-top: 2px; padding-bottom: max(2rem, env(safe-area-inset-bottom)); }
+    .home-showcase header { gap: 8px; }
+    .home-showcase h2 { font-size: 22px; }
+    .home-section-action { font-size: 13px; gap: 4px; }
+    .home-gallery { margin-top: 6px; height: 510px; }
+}
+@media (min-width: 851px) and (max-height: 828px) {
+    .home-page { --home-gap: 5.5svh; }
+    .home-hero-stage .imperial-realm-seal { width: 8.4svh; }
+    .home-hero-stage .imperial-realm h1.imperial-realm-wordmark { width: min(100%, 70svh); margin-block: 10px; }
+    .home-creation-actions { margin-top: 3svh; }
+}
+@media (max-height: 650px) {
+    .home-hero-stage > :is(.shj-hero, .imperial-realm) { padding-top: 36px; min-height: 360px; }
+    .home-hero-stage .imperial-realm-seal { width: 50px; margin-bottom: 3px; }
+    .home-hero-stage .imperial-realm h1.imperial-realm-wordmark, .home-wordmark { width: min(100%, 65svh); margin-block: 10px; }
+    .home-creation-actions { margin-top: 18px; }
+}
+@media (max-height: 500px) {
+    .home-page { --home-gap: 28px; }
+    .home-hero-stage > :is(.shj-hero, .imperial-realm) { min-height: 266px; padding-top: 22px; }
+    .home-hero-stage .imperial-realm-seal { width: 38px; }
+    .home-hero-stage .imperial-realm-rank { font-size: 12px; }
+    .home-hero-stage .imperial-realm h1.imperial-realm-wordmark, .home-wordmark { width: min(100%, 78svh); margin-block: 5px; }
+    .home-heading p, .home-hero-stage .imperial-realm-heading > p { font-size: 15px; }
+    .home-creation-actions { margin-top: 12px; }
+    .home-creation-actions > :is(.home-create,.home-resume) { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .home-creation-actions .home-resume, .home-studio a { transition: none; }
+}

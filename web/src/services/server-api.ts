@@ -1,3 +1,4 @@
+import type { ImperialSettings } from "../../../shared/imperial-settings";
 import { waitForTaskPoll } from "@/services/task-poll";
 import { nanoid } from "nanoid";
 import type { AnnouncementStyle } from "@/lib/announcement-style";
@@ -9,7 +10,7 @@ import type { ApiCallFormat, GenerationPreferences, ModelChannel, PlatformImageD
 import { useUserStore } from "@/stores/use-user-store";
 import type { PromptSource } from "@/services/api/prompt-source-presets";
 
-export type AuthUser = { userId: string; displayName: string; admin?: boolean; avatarUrl?: string; realmId?: string };
+export type AuthUser = { userId: string; displayName: string; admin?: boolean; avatarUrl?: string; realmId?: string; imperial?: ImperialSettings };
 export type AuthStatus = { configured: boolean; authenticated: boolean; user: AuthUser | null; publicMode: boolean; emailRegistrationEnabled?: boolean; passwordResetEnabled?: boolean };
 
 export async function requestRegistrationCode(email: string) {
@@ -74,6 +75,7 @@ export class ServerRequestError extends Error {
 }
 export type CultivationBreakthrough = { id: string; fromStageName: string; toStageName: string; status: string; fromRealmId?: string; toRealmId?: string; toStageId?: string };
 export type CultivationProfile = {
+    imperial?: ImperialSettings;
     userId: string;
     displayName: string;
     avatarUrl?: string;
@@ -124,7 +126,7 @@ export type CultivationRealmConfig = {
     active: boolean;
     stages: CultivationStageConfig[];
 };
-export type CultivationConfiguration = { realms: CultivationRealmConfig[]; capabilities: Array<{ key: string; label: string; category: string; active: boolean }>; rewards: Record<string, number> };
+export type CultivationConfiguration = { imperial: ImperialSettings; realms: CultivationRealmConfig[]; capabilities: Array<{ key: string; label: string; category: string; active: boolean }>; rewards: Record<string, number> };
 export type PagedResponse<T> = { items: T[]; page: number; pageSize: number; total: number };
 export type AnnouncementType = "update" | "notice" | "maintenance";
 export type AnnouncementStatus = "draft" | "published" | "archived";
@@ -724,6 +726,10 @@ export async function updateCultivationStage(stageId: string, input: Record<stri
 
 export async function updateCultivationCapability(capabilityKey: string, input: Record<string, unknown>) {
     return serverRequest<CultivationConfiguration>(`/api/admin/cultivation/capabilities/${encodeURIComponent(capabilityKey)}`, { method: "PATCH", body: input });
+}
+
+export function updateImperialSettings(settings: ImperialSettings, expected: ImperialSettings, reason: string, expectedUserId: string) {
+    return serverRequest<CultivationConfiguration>("/api/admin/cultivation/imperial", { method: "PUT", body: { settings, expected, reason }, expectedUserId });
 }
 
 export async function updateCultivationRewards(rewards: Record<string, number>, reason: string, expected?: Record<string, number>) {

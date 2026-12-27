@@ -24,6 +24,11 @@ try {
     const literalId = "uid_%\\literal";
     for (const [userId, displayName, createdAt] of [["admin", "Smoke-Admin", 1], [memberId, "Smoke-Member", 2], [otherId, "Smoke-Other", 3], [literalId, "🌙昵称_%\\匹配", 4]] as const)
         state.users[userId] = { userId, displayName, createdAt, admin: userId === "admin", loginHash, sessionVersion: 1 };
+    // Each viewport signs in as its own operator. Keep the normal per-account
+    // limits enabled even when both browser journeys run in the same minute.
+    const operators = [1440, 390].map(width => ({ width, userId: "operator-" + width, displayName: "掌教" + width }));
+    if (withBrowser) for (const { userId, displayName } of operators)
+        state.users[userId] = { userId, displayName, createdAt: 5, admin: true, loginHash, sessionVersion: 1 };
     db.saveState(state);
     db.saveSetting("app.prompt-sources", []);
     const webRoot = withBrowser ? resolve(import.meta.dir, "../web/dist") : join(dataDir, "web");
@@ -166,6 +171,26 @@ try {
     assert(!("metadata_json" in rewards.items[0]), "raw ledger metadata is not needed for a user statement");
     console.log("PASS: private operator records, scoped wallet pages, exact account filters and stale XP rejection");
 
+    const imperial = prefix + "imperial";
+    const original = { enabled: true, welcome: true, intensity: "full" };
+    const daily = { enabled: true, welcome: false, intensity: "daily" };
+    const update = { expected: original, settings: daily, reason: "演示日常动效" };
+    assert.deepEqual((await read(await get(prefix + "config", adminCookie))).imperial, original);
+    await read(await put(imperial, update), 401);
+    await read(await put(imperial, update, memberCookie), 403);
+    await read(await put(imperial, update, adminCookie, "https://untrusted.example"), 403);
+    await read(await put(imperial, { ...update, expected: {} }, adminCookie), 400);
+    assert.deepEqual((await read(await put(imperial, update, adminCookie))).imperial, daily);
+    await read(await put(imperial, update, adminCookie), 409);
+    assert.deepEqual((await read(await get(prefix + "config", adminCookie))).imperial, daily);
+    assert.equal((await read(await get("/api/cultivation/me", memberCookie))).profile.imperial, undefined);
+    assert.deepEqual((await read(await get("/api/auth/status", adminCookie))).user.imperial, daily);
+    assert.deepEqual((await read(await get("/api/cultivation/me", adminCookie))).profile.imperial, daily);
+    const log = (await read(await logs("audit-logs"))).items.find((row: any) => row.action === "cultivation.imperial.update");
+    assert.equal(log.changes, "入场礼遇 开启 → 关闭\n动效强度 盛典 → 日常");
+    assert.deepEqual((await read(await put(imperial, { ...update, expected: daily, settings: original }, adminCookie))).imperial, original);
+    console.log("PASS: imperial defaults, admin-only writes, origin check, stale guard, audit and reset");
+
     // Reading multiple record pages must not spend the write allowance. Count
     // both against the original total ceiling in the same one-minute window.
     const reader = await login("Smoke-Other");
@@ -183,8 +208,9 @@ try {
             success_count, status, created_at, free_count) VALUES (?, ?, '2026-01-01', ?, 'fixture', ?, ?, 'settled', ?, ?)`);
         for (const [model, count] of [["Model", 2], ["Model-Pro", 1]] as const)
             insert.run(randomUUID(), memberId, model, count, count, Date.now(), count);
+        const sessions = await Promise.all(operators.map(async ({ width, userId, displayName }) => ({ width, userId, cookie: await login(displayName) })));
         const run = Bun.spawn([process.env.PROMPT_QA_NODE || "node", resolve(import.meta.dir, "admin-browser-smoke.mjs"), base, memberId], {
-            stdin: new Blob([adminCookie]), stdout: "inherit", stderr: "inherit",
+            stdin: new Blob([JSON.stringify(sessions)]), stdout: "inherit", stderr: "inherit",
         });
         assert.equal(await run.exited, 0, "admin browser regression failed");
     }

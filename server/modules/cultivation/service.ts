@@ -1,3 +1,4 @@
+import { defaultImperialSettings, imperialIntensityLabels, sameImperialSettings, type ImperialSettings } from "../../../shared/imperial-settings";
 import { compensableAmount, type GenerationOutcome } from "../../../shared/image-diagnostics";
 import { findSupportJobs, readDiagnosis } from "./generation-diagnosis";
 import { Database } from "bun:sqlite";
@@ -76,6 +77,13 @@ export type CultivationImageBalanceUpdate = {
   sourceJobId?: string;
   reason?: string;
 };
+function isImperialSettings(value: unknown): value is ImperialSettings {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 3) return false;
+  const { enabled, welcome, intensity } = value as Partial<ImperialSettings>;
+  return typeof enabled === "boolean" && typeof welcome === "boolean" &&
+    typeof intensity === "string" && Object.hasOwn(imperialIntensityLabels, intensity);
+}
+
 type RuleGuard = { expected?: Record<string, unknown> };
 
 function checkRule({ name, active, expected }: RuleGuard & { name?: string; active?: boolean }, current: Record<string, unknown>) {
@@ -683,7 +691,41 @@ export function createCultivationService(
         active: number;
       }>
     ).map((item) => ({ ...item, active: Boolean(item.active) }));
-    return { realms, capabilities, rewards: readRewards() };
+    return { realms, capabilities, rewards: readRewards(), imperial: readImperialSettings() };
+  }
+
+  function readImperialSettings(): ImperialSettings {
+    const row = database.query("SELECT value_json FROM cultivation_settings WHERE setting_key = 'imperial.presentation'").get() as
+      { value_json: string } | null;
+    if (row) {
+      try {
+        const settings: unknown = JSON.parse(row.value_json);
+        if (isImperialSettings(settings)) return settings;
+      } catch {
+        // A damaged presentation setting must not block sign-in.
+      }
+    }
+    return { ...defaultImperialSettings };
+  }
+
+  function updateImperialSettings(adminUserId: string, input: unknown) {
+    if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 3)
+      throw new CultivationError("请核对斗帝礼遇设置");
+    const { settings, expected, reason } = input as Record<string, unknown>;
+    if (!isImperialSettings(settings) || !isImperialSettings(expected) || typeof reason !== "string" || reason.length > 200)
+      throw new CultivationError("请核对斗帝礼遇设置");
+    requireReason(reason);
+    database.transaction(() => {
+      const before = readImperialSettings();
+      checkRule({ expected }, before);
+      if (sameImperialSettings(settings, before)) return;
+      const timestamp = now().getTime();
+      database.query(
+        "INSERT INTO cultivation_settings(setting_key, value_json, updated_at) VALUES ('imperial.presentation', ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at",
+      ).run(JSON.stringify(settings), timestamp);
+      audit(database, adminUserId, null, "cultivation.imperial.update", reason.trim(), before, settings, timestamp);
+    })();
+    return getConfiguration();
   }
 
   function readRewards(): Record<string, number> {
@@ -1399,6 +1441,8 @@ export function createCultivationService(
     getGenerationUsage,
     reconcileReservations,
     getConfiguration,
+    readImperialSettings,
+    updateImperialSettings,
     updateUser,
     markBreakthroughSeen,
     updateRealm,

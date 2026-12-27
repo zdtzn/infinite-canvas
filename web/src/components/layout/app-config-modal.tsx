@@ -13,7 +13,6 @@ import { PUBLIC_MODE } from "@/constant/runtime-config";
 import { ConfigMembers } from "@/components/layout/config-members";
 import { ConfigLocalStorage } from "@/components/layout/config-local-storage";
 import { ConfigLocalProxy } from "@/components/layout/config-local-proxy";
-import { ImperialModePreferences } from "@/features/cultivation/imperial-mode-preferences";
 import { userFacingErrorMessage } from "@/lib/friendly-error";
 import { useUserStore } from "@/stores/use-user-store";
 import { audioFormatOptions, audioVoiceOptions, normalizeAudioSpeedValue } from "@/lib/audio-generation";
@@ -392,7 +391,6 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
                                 <Form.Item label="系统提示词" className="mb-0">
                                     <Input.TextArea rows={4} value={config.systemPrompt} placeholder="例如：你是一位擅长电影感写实摄影的视觉导演。" onChange={(event) => updateConfig("systemPrompt", event.target.value)} />
                                 </Form.Item>
-                                <ImperialModePreferences />
                                 <ConfigLocalProxy />
                             </Form>
                         ),

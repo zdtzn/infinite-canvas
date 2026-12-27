@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { auditSummary } from "./audit-summary";
 import { openAppDatabase } from "../../db/database";
 import type { ServerState } from "../../types";
 import { CultivationError, createCultivationService } from "./service";
@@ -18,6 +19,55 @@ afterEach(() => {
       if ((error as NodeJS.ErrnoException).code !== "EBUSY") throw error;
     }
   }
+});
+
+describe("imperial presentation", () => {
+  test("defaults to full, persists separately from rewards and protects against stale edits", () => {
+    const { store, service, dataDir } = setup();
+    const expected = { enabled: true, welcome: true, intensity: "full" };
+    const settings = { enabled: false, welcome: false, intensity: "daily" };
+    const input = { expected, settings, reason: "调整展示" };
+    try {
+      const initial = service.getConfiguration();
+      expect(initial.imperial).toEqual(expected);
+      expect(service.updateImperialSettings("admin", input).imperial).toEqual(settings);
+      expect(service.getConfiguration().rewards).toEqual(initial.rewards);
+      expect(() => service.updateImperialSettings("admin", { ...input, settings: expected })).toThrow("配置已变化");
+      service.updateImperialSettings("admin", { ...input, expected: settings });
+      const changes = service.listAuditLogs().items.filter((x: any) => x.action === "cultivation.imperial.update");
+      expect(changes).toHaveLength(1);
+      expect(auditSummary(changes[0])).toMatchObject({ reason: "调整展示", changes: "帝临模式 开启 → 关闭\n入场礼遇 开启 → 关闭\n动效强度 盛典 → 日常" });
+    } finally {
+      store.close();
+    }
+    const reopened = openAppDatabase({ dataDir });
+    try {
+      expect(createCultivationService(reopened.raw!).readImperialSettings()).toEqual(settings);
+    } finally {
+      reopened.close();
+    }
+  });
+
+  test("rejects incomplete or malformed settings, stale guards and unrelated writes without side effects", () => {
+    const { store, service } = setup();
+    try {
+      const settings = { enabled: true, welcome: false, intensity: "silent" };
+      const expected = { ...settings, welcome: true, intensity: "full" };
+      const input = { expected, settings, reason: "减少动效" };
+      for (const value of [null, [], {}, { enabled: false }, { ...settings, enabled: "false" }, { ...settings, welcome: 1 },
+        { ...settings, intensity: "maximum" }, { ...settings, rewards: {} }]) {
+        expect(() => service.updateImperialSettings("admin", { ...input, settings: value })).toThrow(CultivationError);
+        expect(() => service.updateImperialSettings("admin", { ...input, expected: value })).toThrow(CultivationError);
+      }
+      for (const value of [null, [], {}, { ...input, reason: "" }, { ...input, unlimited: true }, { settings, reason: "覆盖设置" }])
+        expect(() => service.updateImperialSettings("admin", value)).toThrow(CultivationError);
+      expect(service.readImperialSettings()).toEqual(expected);
+      expect(service.listAuditLogs().items).toHaveLength(0);
+      expect(service.updateImperialSettings("admin", input).imperial).toEqual(settings);
+    } finally {
+      store.close();
+    }
+  });
 });
 
 describe("cultivation quota and settlement", () => {

@@ -628,3 +628,67 @@
     .announcement-preview { max-height: 70dvh; background-image: linear-gradient(rgb(18 14 35 / 0.15), rgb(18 14 35 / 0.25)), var(--notice-scene-mobile); }
     .announcement-editor-drawer .ant-drawer-body { padding: 16px; }
 }
+
+/* 斗帝礼遇 */
+.admin-imperial {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(18rem, 1fr);
+    align-items: start;
+    gap: 1.25rem;
+    max-width: 74rem;
+}
+.admin-imperial-form, .admin-imperial-preview > div { padding: clamp(1rem, 2.4cqi, 1.75rem); }
+.admin-imperial :is(.admin-imperial-heading, .admin-imperial-row, .admin-imperial-actions) {
+    display: flex;
+    gap: .75rem;
+    align-items: center;
+    justify-content: space-between;
+}
+.admin-imperial-heading { padding-bottom: 1.4rem; flex-wrap: wrap; }
+.admin-imperial :is(.admin-imperial-row, fieldset) { border: 0; border-top: 1px solid var(--border); padding: 1.15rem 0; }
+.admin-imperial-form :is(label, legend) { display: block; font-size: .96rem; color: var(--foreground); font-weight: 600; }
+.admin-imperial-form fieldset { min-width: 0; margin: 0; }
+.admin-imperial-form legend { width: 100%; float: left; }
+.admin-imperial-form small, .admin-imperial-preview small { display: block; margin-top: .35rem; line-height: 1.65; }
+.admin-imperial-choices { clear: both; display: flex; gap: .6rem; padding-block: .65rem .2rem; }
+.admin-imperial-choices label {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 46px;
+    gap: .5rem;
+    font-size: .88rem;
+    cursor: pointer;
+    border-radius: .65rem;
+    border: 1px solid var(--border);
+    accent-color: var(--primary);
+}
+.admin-imperial-choices label:has(:checked) { color: var(--primary); border-color: currentColor; background: var(--selected); }
+.admin-imperial-choices label:has(:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+.admin-imperial-form fieldset:disabled label { opacity: .6; cursor: not-allowed; }
+.admin-imperial-form > label { margin-bottom: .55rem; }
+.admin-imperial-actions { margin-top: 1.35rem; flex-wrap: wrap; }
+.admin-imperial-actions small { margin-right: auto; }
+.admin-imperial-preview { overflow: hidden; padding: 0; }
+.admin-imperial-preview p { margin: .4rem 0; }
+.admin-imperial-scene {
+    background: linear-gradient(#0c1628b3, #111621 96%), url("/imperial/realm-scene-mobile-v2.webp") center 45% / cover;
+    text-align: center;
+    color: #ffe4ad;
+}
+.admin-imperial-scene[data-enabled="false"] { background: #171c24; }
+.admin-imperial-scene > span { display: block; text-align: left; font-size: .8rem; color: #fff2d8; }
+.admin-imperial-scene strong { font-size: 1.7rem; letter-spacing: .22em; text-indent: .22em; }
+.admin-imperial-scene p { letter-spacing: .05em; color: #f5ebd7; }
+@container (max-width: 48rem) {
+    .admin-imperial { grid-template-columns: minmax(0, 1fr); }
+    .admin-imperial-form .ant-btn { min-height: 44px; }
+    .admin-imperial-row > div { flex: 1; }
+    .admin-imperial-choices { gap: .375rem; }
+    .admin-imperial-choices label { gap: .25rem; }
+}
+@container (max-width: 25rem) {
+    .admin-imperial-actions small { width: 100%; }
+    .admin-imperial-actions .ant-btn { flex: 1; }
+}

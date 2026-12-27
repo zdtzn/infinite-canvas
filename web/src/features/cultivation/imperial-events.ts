@@ -1,7 +1,7 @@
 import type { CultivationBreakthrough } from "@/services/server-api";
 
-export const DOU_EMPEROR_REALM_ID = "realm-dou-emperor";
-export type ImperialEffects = "full" | "daily" | "silent";
+import { DOU_EMPEROR_REALM_ID, type ImperialEffects } from "../../../../shared/imperial-settings";
+export { DOU_EMPEROR_REALM_ID, type ImperialEffects };
 
 export function isEmperorPromotion(event: CultivationBreakthrough | null | undefined, currentStage: string) {
     return Boolean(

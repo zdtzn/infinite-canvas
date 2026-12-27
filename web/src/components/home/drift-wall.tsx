@@ -2,7 +2,7 @@ import { ImageOff, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 
 import { runWithConcurrency } from "@/lib/async-pool";
-import { distributeDriftWallItems, driftWallColumnFactor, driftWallCopyCount, resolveDriftWallHoverId } from "./drift-wall-layout";
+import { distributeDriftWallItems, driftWallColumnFactor, driftWallCopyCount, driftWallPlaneScale, resolveDriftWallHoverId } from "./drift-wall-layout";
 import "./drift-wall.css";
 
 export type DriftWallItem = {
@@ -30,7 +30,9 @@ type DriftWallProps = {
     direction?: "up" | "down";
     variance?: number;
     parallax?: number;
+    paused?: boolean;
     pauseOnHover?: boolean;
+    onVisibilityChange?: (visible: boolean) => void;
     lift?: number;
     fade?: number;
     dim?: number;
@@ -103,7 +105,9 @@ export function DriftWall({
     direction = "up",
     variance = 0.32,
     parallax = 0.55,
+    paused = false,
     pauseOnHover = false,
+    onVisibilityChange,
     lift = 42,
     fade = 0.46,
     dim = 0.64,
@@ -127,7 +131,7 @@ export function DriftWall({
     const activeIdRef = useRef<string | null>(null);
     const activeBoundsRef = useRef<{ left: number; right: number; top: number; bottom: number } | null>(null);
     const imageStatusesRef = useRef<Record<string, DriftWallImageStatus>>({});
-    const imageRequestTokensRef = useRef(new Map<string, symbol>());
+    const pendingImages = useRef(new Map<string, Promise<void>>());
 
     const [containerSize, setContainerSize] = useState({ width: 1200, height: 620 });
     const [activeId, setActiveId] = useState<string | null>(null);
@@ -149,7 +153,7 @@ export function DriftWall({
         const container = containerRef.current;
         if (!container || typeof IntersectionObserver === "undefined") return;
 
-        const observer = new IntersectionObserver(([entry]) => setIsInView(entry.isIntersecting), { rootMargin: "160px 0px" });
+        const observer = new IntersectionObserver(([entry]) => setIsInView(entry.isIntersecting), { rootMargin: "0px" });
         observer.observe(container);
         return () => observer.disconnect();
     }, []);
@@ -162,7 +166,7 @@ export function DriftWall({
 
     useEffect(
         () => () => {
-            imageRequestTokensRef.current.clear();
+            pendingImages.current.clear();
             onHoverChange?.(false);
         },
         [onHoverChange],
@@ -194,27 +198,32 @@ export function DriftWall({
         setImageStatuses(nextStatuses);
     }, []);
 
-    const loadItemImage = useCallback(
-        async (item: DriftWallItem, force = false) => {
-            const key = driftWallImageKey(item);
-            const currentStatus = imageStatusesRef.current[key];
-            if (!force && (currentStatus?.state === "loading" || currentStatus?.state === "loaded")) return;
+    const loadItemImage = useCallback((item: DriftWallItem) => {
+        const key = driftWallImageKey(item);
+        // Re-entering the viewport joins the in-flight batch instead of starting
+        // another eight images every time the user scrolls past the gallery.
+        const pending = pendingImages.current.get(key);
+        if (pending) return pending;
+        if (imageStatusesRef.current[key]?.state === "loaded") return Promise.resolve();
 
-            const requestToken = Symbol(key);
-            imageRequestTokensRef.current.set(key, requestToken);
-            updateImageStatus(key, { state: "loading" });
-            const resolvedSource = await resolveDriftWallImageSource(item.imageSources);
-            if (imageRequestTokensRef.current.get(key) !== requestToken) return;
-            imageRequestTokensRef.current.delete(key);
-            updateImageStatus(key, resolvedSource ? { state: "loaded", url: resolvedSource } : { state: "failed" });
-        },
-        [updateImageStatus],
-    );
+        updateImageStatus(key, { state: "loading" });
+        const task = resolveDriftWallImageSource(item.imageSources).catch(() => undefined).then((url) => {
+            if (pendingImages.current.get(key) !== task) return;
+            pendingImages.current.delete(key);
+            updateImageStatus(key, url ? { state: "loaded", url } : { state: "failed" });
+        });
+        pendingImages.current.set(key, task);
+        return task;
+    }, [updateImageStatus]);
 
     useEffect(() => {
-        if (!isInView) return;
-        void runWithConcurrency(items, 8, async (item) => loadItemImage(item)).catch(() => undefined);
-    }, [isInView, items, loadItemImage]);
+        if (!isInView || !isPageVisible) return;
+        let active = true;
+        void runWithConcurrency(items, 8, async (item) => {
+            if (active) await loadItemImage(item);
+        });
+        return () => { active = false; };
+    }, [isInView, isPageVisible, items, loadItemImage]);
 
     const responsiveScale = containerSize.width < 560 ? 0.76 : containerSize.width < 900 ? 0.88 : 1;
     const responsiveColumns = containerSize.width < 560 ? Math.min(columns, 3) : containerSize.width < 900 ? Math.min(columns, 4) : columns;
@@ -249,6 +258,10 @@ export function DriftWall({
         });
     }, [columnItems, columnMeta]);
 
+    useEffect(() => {
+        onVisibilityChange?.(isInView && isPageVisible);
+    }, [isInView, isPageVisible, onVisibilityChange]);
+
     const applyPlaneTransform = useCallback(
         (pointerX: number, pointerY: number) => {
             if (!planeRef.current) return;
@@ -263,6 +276,7 @@ export function DriftWall({
     }, [applyPlaneTransform]);
 
     useEffect(() => {
+        if (paused) return;
         if (!isInView || !isPageVisible || reducedMotion) {
             applyPlaneTransform(0, 0);
             return;
@@ -305,7 +319,7 @@ export function DriftWall({
             frameRef.current = null;
             lastTimestampRef.current = null;
         };
-    }, [applyPlaneTransform, baseVelocities, columnMeta, isInView, isPageVisible, parallax, pauseOnHover, reducedMotion]);
+    }, [applyPlaneTransform, baseVelocities, columnMeta, isInView, isPageVisible, parallax, pauseOnHover, paused, reducedMotion]);
 
     const activate = useCallback((id: string, columnIndex: number, element?: HTMLElement) => {
         activeIdRef.current = id;
@@ -348,14 +362,14 @@ export function DriftWall({
                 }
             }
 
-            if (parallax <= 0 || reducedMotion) return;
+            if (parallax <= 0 || paused || reducedMotion) return;
             const rect = event.currentTarget.getBoundingClientRect();
             pointerRef.current = {
                 x: (event.clientX - rect.left) / rect.width - 0.5,
                 y: (event.clientY - rect.top) / rect.height - 0.5,
             };
         },
-        [activate, parallax, reducedMotion, release],
+        [activate, parallax, paused, reducedMotion, release],
     );
 
     const handlePointerLeaveWall = useCallback(() => {
@@ -372,7 +386,7 @@ export function DriftWall({
 
     const handleTileKeyDown = useCallback(
         (event: ReactKeyboardEvent<HTMLDivElement>, item: DriftWallItem) => {
-            if (event.key !== "Enter" && event.key !== " ") return;
+            if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
             event.preventDefault();
             onItemClick?.(item, item.originalIndex);
         },
@@ -381,6 +395,7 @@ export function DriftWall({
 
     const cssVariables = useMemo<DriftWallCssProperties>(
         () => ({
+            "--dw-plane-height": `${driftWallPlaneScale * 100}%`,
             "--dw-tile-w": `${activeTileWidth}px`,
             "--dw-tile-h": `${activeTileHeight}px`,
             "--dw-gap": `${activeGap}px`,
@@ -447,7 +462,7 @@ export function DriftWall({
                                                                 onClick={(event) => {
                                                                     event.preventDefault();
                                                                     event.stopPropagation();
-                                                                    void loadItemImage(item, true);
+                                                                    void loadItemImage(item);
                                                                 }}
                                                             >
                                                                 <RotateCcw className="size-4" aria-hidden="true" />

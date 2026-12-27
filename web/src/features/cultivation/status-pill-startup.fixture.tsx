@@ -33,7 +33,7 @@ function render(client: QueryClient, user: LocalUser | null) {
 
 function expectEmperor(html: string) {
     assert.ok(html.includes("斗帝 · 诸天至尊"));
-    assert.ok(html.includes("查看斗帝身份与帝临设置"));
+    assert.ok(html.includes("查看斗帝身份 · 诸天至尊"));
     assert.doesNotMatch(html, /灵卷|今日剩余|今日不限次数/);
 }
 

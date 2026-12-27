@@ -4,7 +4,7 @@ import { preload } from "react-dom";
 
 import { LOGIN_TRANSITION_MS, LoginRealmBackground, LoginTransition, selectLoginTransitionMessage } from "@/components/auth/login-realm";
 import { preloadAccountSessionRuntime } from "@/components/layout/account-session-controller";
-import { DOU_EMPEROR_REALM_ID, imperialPreferenceKey, readImperialBoolean } from "@/features/cultivation/imperial-mode";
+import { DOU_EMPEROR_REALM_ID } from "../../../../shared/imperial-settings";
 import { fetchAuthStatus, loginAccess, setupAccess, registerAccess, type AuthUser } from "@/services/server-api";
 import { useUserStore, type LocalUser } from "@/stores/use-user-store";
 import { PUBLIC_MODE } from "@/constant/runtime-config";
@@ -20,7 +20,7 @@ type AccessForm = { displayName: string; accessCode: string; personalCode: strin
 
 function preloadHomeBackground(authUser: AuthUser) {
     if (window.location.pathname === "/") {
-        if (authUser.realmId === DOU_EMPEROR_REALM_ID && readImperialBoolean(imperialPreferenceKey(authUser.userId, "mode"), true)) {
+        if (authUser.realmId === DOU_EMPEROR_REALM_ID && authUser.imperial?.enabled !== false) {
             preload("/imperial/realm-scene-v2.webp", { as: "image", type: "image/webp", fetchPriority: "high", media: "(min-width: 641px)" });
             preload("/imperial/realm-scene-mobile-v2.webp", { as: "image", type: "image/webp", fetchPriority: "high", media: "(max-width: 640px)" });
         } else {
@@ -29,9 +29,13 @@ function preloadHomeBackground(authUser: AuthUser) {
     }
 }
 
+function localUser({ userId, displayName, avatarUrl, admin, realmId, imperial }: AuthUser): LocalUser {
+    return { id: userId, username: displayName, displayName, avatarUrl: avatarUrl || "", admin, realmId, imperial };
+}
+
 function activateUser(authUser: AuthUser, setSession: (user: LocalUser) => void) {
     preloadHomeBackground(authUser);
-    setSession({ id: authUser.userId, username: authUser.displayName, displayName: authUser.displayName, avatarUrl: authUser.avatarUrl || "", admin: authUser.admin, realmId: authUser.realmId });
+    setSession(localUser(authUser));
 }
 
 export function AuthGate({ children }: { children: ReactNode }) {
@@ -97,7 +101,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
             const transitionDuration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 160 : LOGIN_TRANSITION_MS;
             await new Promise((resolve) => window.setTimeout(resolve, transitionDuration));
             setTransitionMessage("");
-            setSession({ id: result.user.userId, username: result.user.displayName, displayName: result.user.displayName, avatarUrl: result.user.avatarUrl || "", admin: result.user.admin, realmId: result.user.realmId });
+            setSession(localUser(result.user));
         } catch (reason) {
             setError(userFacingErrorMessage(reason, "暂时无法登录，请稍后再试"));
         } finally {

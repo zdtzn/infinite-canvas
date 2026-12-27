@@ -108,36 +108,6 @@
     width: 100%;
     height: auto;
 }
-.imperial-realm-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 20px;
-    margin-top: 22px;
-}
-.imperial-realm-create {
-    min-height: 48px;
-    letter-spacing: 0;
-}
-.imperial-realm-recent {
-    display: inline-flex;
-    min-height: 48px;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 0 10px;
-    color: #edf2eb;
-    font-size: 14px;
-}
-.imperial-realm-recent:hover {
-    color: #f6ddb0;
-}
-.imperial-realm-actions a:focus-visible {
-    outline: 2px solid #e9d4a6;
-    outline-offset: 5px;
-    border-radius: 6px;
-}
 .imperial-realm-footer {
     position: absolute;
     z-index: 1;
@@ -223,11 +193,6 @@
     .imperial-realm-heading > p {
         font-size: 16px;
     }
-    .imperial-realm-actions {
-        flex-direction: column;
-        gap: 4px;
-        margin-top: 18px;
-    }
     .imperial-realm-footer {
         left: 16px;
         right: 16px;
@@ -257,9 +222,6 @@
     .imperial-realm h1.imperial-realm-wordmark {
         width: min(100%, 450px);
         margin: 12px 0;
-    }
-    .imperial-realm-actions {
-        margin-top: 16px;
     }
     .imperial-realm-heading {
         padding-top: 10px;
@@ -294,10 +256,6 @@
     }
     .imperial-realm-heading > p {
         font-size: 14px;
-    }
-    .imperial-realm-actions {
-        flex-direction: row;
-        margin-top: 10px;
     }
     .imperial-realm-footer {
         bottom: 8px;

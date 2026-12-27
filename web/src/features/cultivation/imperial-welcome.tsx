@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useLocation } from "react-router-dom";
 
 import { claimOnce, isEmperorPromotion } from "./imperial-events";
-import { imperialPreferenceKey, localDayKey, readImperialBoolean, useImperialMode } from "./imperial-mode";
+import { localDayKey, useImperialMode } from "./imperial-mode";
 import { useCultivationProfile } from "./queries";
 import "./imperial-welcome.css";
 
@@ -19,7 +19,12 @@ export function ImperialWelcome() {
     const enabled = imperialWelcomeEnabled && effects !== "silent";
 
     useEffect(() => {
-        if (!user || !enabled || readImperialBoolean(`${imperialPreferenceKey(user, "welcome-seen")}:v3:${day}`, false)) return;
+        if (!user || !enabled) return;
+        try {
+            if (window.localStorage.getItem(`infinite-canvas:imperial:welcome-seen:${user}:v3:${day}`) === "true") return;
+        } catch {
+            // claimOnce still deduplicates in memory when browser storage is blocked.
+        }
         let active = true;
         const current = () => active && !document.hidden;
         const arrive = () => {

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { App, Button, ConfigProvider, Result, Select } from "antd";
-import { Activity, ArrowLeft, Bell, BookOpenCheck, ChevronRight, LayoutDashboard, RefreshCw, ScrollText, Search, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { Activity, ArrowLeft, Bell, BookOpenCheck, ChevronRight, Crown, LayoutDashboard, RefreshCw, ScrollText, Search, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -11,6 +11,7 @@ import { useUserStore } from "@/stores/use-user-store";
 import { AnnouncementAdminPanel } from "./announcement-admin-panel";
 import { useAdminParams } from "./components/admin-tools";
 import { ConfigurationPanel } from "./components/configuration-panel";
+import { ImperialSettingsPanel } from "./components/imperial-settings-panel";
 import { ImageBalanceModal } from "./components/image-balance-modal";
 import { RecordsPanel } from "./components/records-panel";
 import { MonitoringPanel, OverviewPanel } from "./components/system-panels";
@@ -25,6 +26,7 @@ const sections = [
     { key: "announcements", group: "日常管理", label: "公告管理", icon: Bell },
     { key: "rules", group: "规则配置", label: "成长规则", icon: BookOpenCheck },
     { key: "capabilities", group: "规则配置", label: "能力与额度", icon: ShieldCheck },
+    { key: "imperial", group: "规则配置", label: "斗帝礼遇", icon: Crown },
     { key: "overview", group: "系统检查", label: "系统概况", icon: LayoutDashboard },
     { key: "monitoring", group: "系统检查", label: "运行监控", icon: Activity },
 ] as const;
@@ -101,7 +103,7 @@ function AdminCultivationContent() {
                         <Select value={active} aria-label="选择管理区域" onChange={navigate} options={sections.map(({ key, label }) => ({ value: key, label }))} />
                     </div>
                     <div className="admin-header-actions">
-                        {(active === "rules" || active === "capabilities") &&
+                        {(active === "rules" || active === "capabilities" || active === "imperial") &&
                             <Button type="text" aria-label="刷新配置" icon={<RefreshCw className="size-4" />} loading={config.isFetching} onClick={() => void config.refetch()} />}
                         <button type="button" className="admin-find" onClick={findUser}>
                             <Search className="size-4" />查找用户<kbd>⌘ / Ctrl K</kbd>
@@ -113,6 +115,7 @@ function AdminCultivationContent() {
                     {active === "records" && <RecordsPanel onOpen={open} onBack={() => navigate("users")} />}
                     {(active === "rules" || active === "capabilities") &&
                         <ConfigurationPanel section={active} config={config.data} error={config.isError} retry={config.refetch} />}
+                    {active === "imperial" && <ImperialSettingsPanel current={config.data?.imperial} error={config.isError || (config.isSuccess && !config.data.imperial)} retry={config.refetch} />}
                     {active === "announcements" && <AnnouncementAdminPanel />}
                     {active === "monitoring" && <MonitoringPanel />}
                     {active === "overview" && <OverviewPanel onOpenUser={openById} onNavigate={navigate}

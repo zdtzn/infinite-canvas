@@ -92,6 +92,7 @@ import { normalizeStoredPromptIndexTaxonomy, promptIndexStatuses, queryPromptCov
 import { PROMPT_TAXONOMY_REVISION } from "./lib/prompt-taxonomy";
 import { runBuiltInPromptSource, runPromptSourceScript, type ServerPromptSourceItem } from "./lib/prompt-source-runtime";
 import { createPromptIndexRefresher } from "./lib/prompt-source-refresh";
+import { DOU_EMPEROR_REALM_ID } from "../shared/imperial-settings";
 import { BUILT_IN_PROMPT_SOURCES } from "../shared/prompt-source-presets";
 import { defaultUserChatPresetId, normalizeUserCanvasImageToolbar, normalizeUserChatPersona, normalizeUserChatPresetId, normalizeUserGenerationPreferences, normalizeUserSystemPrompt, readStoredUserCanvasImageToolbar, readStoredUserChatPersona, readStoredUserChatPresetId, readStoredUserGenerationPreferences, readStoredUserSystemPrompt, USER_CANVAS_IMAGE_TOOLBAR_KEY, USER_CHAT_PERSONA_KEY, USER_CHAT_PRESET_KEY, USER_GENERATION_PREFERENCES_KEY, USER_SYSTEM_PROMPT_KEY } from "./lib/user-preferences";
 import { openAppDatabase, persistReference } from "./db/database";
@@ -536,6 +537,10 @@ async function route(request: Request, requestId: string) {
         const cultivationImageBalanceMatch = url.pathname.match(/^\/api\/admin\/cultivation\/users\/([^/]+)\/image-balance$/);
         if (cultivationImageBalanceMatch && request.method === "PUT") return adminSetCultivationImageBalance(request, session, cultivationImageBalanceMatch[1]);
         if (url.pathname === "/api/admin/cultivation/config" && request.method === "GET") return adminCultivationConfiguration(session);
+        if (url.pathname === "/api/admin/cultivation/imperial" && request.method === "PUT") {
+            requireAdmin(session);
+            return json(requireCultivation().updateImperialSettings(session.userId, await readJson<unknown>(request, 4096)));
+        }
         const realmMatch = url.pathname.match(/^\/api\/admin\/cultivation\/realms\/([^/]+)$/);
         if (realmMatch && request.method === "PATCH") return adminUpdateRealm(request, session, realmMatch[1]);
         const stageMatch = url.pathname.match(/^\/api\/admin\/cultivation\/stages\/([^/]+)$/);
@@ -861,12 +866,14 @@ function authenticatedResponse(user: UserRecord) {
 }
 
 function publicAuthUser(user: UserRecord) {
+    const realmId = cultivation?.getProfile(user.userId).realmId;
     return {
         userId: user.userId,
         displayName: user.displayName,
         admin: Boolean(user.admin),
         avatarUrl: avatarUrlFor(user.userId),
-        realmId: cultivation?.getProfile(user.userId).realmId,
+        realmId,
+        imperial: realmId === DOU_EMPEROR_REALM_ID ? cultivation?.readImperialSettings() : undefined,
     };
 }
 
@@ -1107,7 +1114,11 @@ function cultivationProfile(session: SessionPayload) {
     service.ensureUser(session.userId, Boolean(state.users[session.userId]?.admin));
     const { internalNote: _internalNote, ...profile } = service.getProfile(session.userId);
     return json({
-        profile: { ...profile, avatarUrl: avatarUrlFor(session.userId) },
+        profile: {
+            ...profile,
+            imperial: profile.realmId === DOU_EMPEROR_REALM_ID ? service.readImperialSettings() : undefined,
+            avatarUrl: avatarUrlFor(session.userId),
+        },
     });
 }
 

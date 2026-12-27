@@ -1,8 +1,6 @@
 import { Suspense, useState, type ChangeEvent, type RefObject } from "react";
-import { Modal } from "antd";
 import { RotateCcw } from "lucide-react";
 import { useImperialMode } from "@/features/cultivation/imperial-mode";
-import { ImperialModePreferences } from "@/features/cultivation/imperial-mode-preferences";
 import { lazyRoute } from "@/lib/lazy-route";
 import type { LucideIcon } from "lucide-react";
 import { Activity, Aperture, ArrowUpRight, CalendarDays, Camera, Cpu, Expand, Focus, Gauge, ImagePlus, Infinity as InfinityIcon, Layers3, LoaderCircle, Maximize2, Orbit, Palette, ScanLine, Settings2, Sparkles } from "lucide-react";
@@ -28,7 +26,6 @@ type DouEmperorPalaceProps = {
 
 export function DouEmperorPalace({ profile, avatarUrl, avatarUploading, avatarInputRef, onAvatarChange, admin }: DouEmperorPalaceProps) {
     const [replay, setReplay] = useState(false);
-    const [options, setOptions] = useState(false);
     const { effects } = useImperialMode();
     const capabilities = profile.capabilities;
     const modelUsage = profile.modelUsage || [];
@@ -112,7 +109,6 @@ export function DouEmperorPalace({ profile, avatarUrl, avatarUploading, avatarIn
                         <ArrowUpRight className="size-4" aria-hidden="true" />
                     </Link>
                     <button type="button" className="dep-replay" onClick={() => setReplay(true)}><RotateCcw size={15} />{effects === "silent" ? "静览登临" : "重温登临"}</button>
-                    <button type="button" className="dep-options" onClick={() => setOptions(true)} aria-label="帝临礼遇设置"><Settings2 size={17} /></button>
                     </div>
                     </div>
                 </div>
@@ -125,9 +121,6 @@ export function DouEmperorPalace({ profile, avatarUrl, avatarUploading, avatarIn
             </section>
 
             {replay && <Suspense fallback={null}><ImperialCeremony replay onClose={() => setReplay(false)} /></Suspense>}
-            <Modal open={options} onCancel={() => setOptions(false)} title="礼遇设置" footer={null} width={410} destroyOnHidden>
-                <ImperialModePreferences />
-            </Modal>
             <div className="dep-domain">
                 {profile.publicMessage ? (
                     <section className="dep-notice" aria-live="polite">

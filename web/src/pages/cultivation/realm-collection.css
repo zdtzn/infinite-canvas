@@ -130,8 +130,8 @@
 
 /* Keep the artist's portrait and controls visible together on a phone. */
 .palace-redesign .dep-studio-actions { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
-.palace-redesign :is(.dep-replay,.dep-options) { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:44px; min-width:44px; padding:0 10px; color:#eed7a0; border-radius:8px; cursor:pointer; font-size:14px; }
-.palace-redesign :is(.dep-replay,.dep-options):hover { background: #d8ae561c; }
+.palace-redesign .dep-replay { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:44px; min-width:44px; padding:0 10px; color:#eed7a0; border-radius:8px; cursor:pointer; font-size:14px; }
+.palace-redesign .dep-replay:hover { background: #d8ae561c; }
 .palace-redesign .dep-hero-art, .palace-redesign .dep-star-field { animation-iteration-count: 1; }
 @media(max-width:760px) {
     .palace-redesign .dep-hero { min-height:auto; height:auto; padding-bottom:10px; }
@@ -149,7 +149,7 @@
     .palace-redesign .dep-hero-metrics { padding: 12px 0; margin:8px 0; }
     .palace-redesign .dep-studio-actions { gap:4px; justify-content:center; }
     .palace-redesign .dep-create-action { padding:8px 12px; min-height:44px; letter-spacing:0; font-size:14px; }
-    .palace-redesign :is(.dep-replay,.dep-options) { padding:0 6px; font-size:13px; }
+    .palace-redesign .dep-replay { padding:0 6px; font-size:13px; }
 }
 @media(max-width:355px) {
     .palace-redesign .dep-create-action svg:last-child { display:none; }

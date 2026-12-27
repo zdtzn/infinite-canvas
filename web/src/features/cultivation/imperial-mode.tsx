@@ -1,5 +1,6 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useMemo, useSyncExternalStore } from "react";
 
+import { defaultImperialSettings } from "../../../../shared/imperial-settings";
 import { useUserStore } from "@/stores/use-user-store";
 
 import { useCultivationProfile } from "./queries";
@@ -16,16 +17,6 @@ function subscribeReducedMotion(notify: () => void) {
     const query = window.matchMedia?.(motionQuery);
     query?.addEventListener("change", notify);
     return () => query?.removeEventListener("change", notify);
-}
-
-function readIntensity(userId: string): ImperialEffects {
-    try {
-        const value = window.localStorage.getItem(imperialPreferenceKey(userId, "intensity"));
-        if (value === "daily" || value === "silent") return value;
-    } catch {
-        /* Optional preference. */
-    }
-    return "full";
 }
 
 export const imperialHeroQuotes = [
@@ -69,12 +60,8 @@ type ImperialModeContextValue = {
     isImperialMode: boolean;
     imperialWelcomeEnabled: boolean;
     imperialHeroQuote: string;
-    intensity: ImperialEffects;
     effects: ImperialEffects;
     reducedMotion: boolean;
-    setImperialIntensity: (value: ImperialEffects) => void;
-    setImperialModeEnabled: (enabled: boolean) => void;
-    setImperialWelcomeEnabled: (enabled: boolean) => void;
     generationSuccessMessage: (message: string) => ReactNode;
 };
 
@@ -98,90 +85,18 @@ export function imperialQuoteFor(seed: string, quotes: readonly string[] = imper
     return quotes[hash % quotes.length];
 }
 
-export function imperialPreferenceKey(userId: string, name: "mode" | "welcome" | "welcome-seen" | "intensity") {
-    return `infinite-canvas:imperial:${name}:${userId}`;
-}
-
-export function readImperialBoolean(key: string, fallback: boolean) {
-    if (typeof window === "undefined") return fallback;
-    try {
-        const value = window.localStorage.getItem(key);
-        return value == null ? fallback : value === "true";
-    } catch {
-        return fallback;
-    }
-}
-
-export function writeImperialBoolean(key: string, value: boolean) {
-    if (typeof window === "undefined") return;
-    try {
-        window.localStorage.setItem(key, String(value));
-    } catch {
-        // A blocked localStorage should never affect image creation or navigation.
-    }
-}
-
 export function ImperialModeProvider({ children }: { children: ReactNode }) {
     const user = useUserStore((state) => state.user);
     const userId = user?.id || "";
     const { data: profile } = useCultivationProfile();
-    const [imperialModeEnabled, setImperialModeEnabledState] = useState(() => readImperialBoolean(imperialPreferenceKey(userId, "mode"), true));
-    const [imperialWelcomeEnabled, setImperialWelcomeEnabledState] = useState(() =>
-        readImperialBoolean(imperialPreferenceKey(userId, "welcome"), true),
-    );
-    const [preferenceUserId, setPreferenceUserId] = useState(userId);
-    const [intensity, setIntensity] = useState(() => readIntensity(userId));
+    const { enabled, welcome: imperialWelcomeEnabled, intensity } = profile?.imperial ?? user?.imperial ?? defaultImperialSettings;
     const reducedMotion = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false);
     const isDouEmperor = isDouEmperorRealm(profile?.realmId ?? user?.realmId);
-    const isImperialMode = isDouEmperor && preferenceUserId === userId && imperialModeEnabled;
+    const isImperialMode = isDouEmperor && enabled;
     const day = localDayKey();
     const imperialHeroQuote = useMemo(() => imperialQuoteFor(`${userId}:${day}`), [day, userId]);
 
     const effects = resolveEffects(isImperialMode, reducedMotion, intensity);
-    useEffect(() => {
-        const load = () => {
-            setImperialModeEnabledState(readImperialBoolean(imperialPreferenceKey(userId, "mode"), true));
-            setImperialWelcomeEnabledState(readImperialBoolean(imperialPreferenceKey(userId, "welcome"), true));
-            setIntensity(readIntensity(userId));
-            setPreferenceUserId(userId);
-        };
-        load();
-        const sync = (event: StorageEvent) => {
-            if (!event.key || ["mode", "welcome", "intensity"].some((key) => event.key === `infinite-canvas:imperial:${key}:${userId}`)) load();
-        };
-        window.addEventListener("storage", sync);
-        return () => window.removeEventListener("storage", sync);
-    }, [userId]);
-
-    const setImperialIntensity = useCallback(
-        (value: ImperialEffects) => {
-            if (!isDouEmperor || !userId) return;
-            setIntensity(value);
-            try {
-                window.localStorage.setItem(imperialPreferenceKey(userId, "intensity"), value);
-            } catch {
-                /* Session preference only. */
-            }
-        },
-        [isDouEmperor, userId],
-    );
-
-    const setImperialModeEnabled = useCallback(
-        (enabled: boolean) => {
-            if (!isDouEmperor) return;
-            setImperialModeEnabledState(enabled);
-            if (userId) writeImperialBoolean(imperialPreferenceKey(userId, "mode"), enabled);
-        },
-        [isDouEmperor, userId],
-    );
-
-    const setImperialWelcomeEnabled = useCallback(
-        (enabled: boolean) => {
-            setImperialWelcomeEnabledState(enabled);
-            if (userId) writeImperialBoolean(imperialPreferenceKey(userId, "welcome"), enabled);
-        },
-        [userId],
-    );
 
     const generationSuccessMessage = useCallback(
         (message: string) => {
@@ -204,25 +119,17 @@ export function ImperialModeProvider({ children }: { children: ReactNode }) {
             imperialWelcomeEnabled,
             imperialHeroQuote,
             effects,
-            intensity,
             reducedMotion,
-            setImperialIntensity,
-            setImperialModeEnabled,
-            setImperialWelcomeEnabled,
             generationSuccessMessage,
         }),
         [
             generationSuccessMessage,
             imperialHeroQuote,
             effects,
-            intensity,
             reducedMotion,
-            setImperialIntensity,
             imperialWelcomeEnabled,
             isDouEmperor,
             isImperialMode,
-            setImperialModeEnabled,
-            setImperialWelcomeEnabled,
         ],
     );
 
