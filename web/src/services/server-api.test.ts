@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fetchAnnouncements, fetchServerJobs, markAnnouncementRead, serverRequest, ServerRequestError, ServerTransportError, waitForServerJob, type ServerJobProgress } from "./server-api";
+import { downloadAccountExport, fetchAnnouncements, fetchServerAssetBlob, fetchServerJobs, markAnnouncementRead, serverRequest, ServerRequestError, ServerTransportError, uploadProfileAvatar, uploadServerAsset, waitForServerJob, type ServerJobProgress } from "./server-api";
 import { useUserStore } from "@/stores/use-user-store";
 
 async function withTransport(run: () => Promise<void>) {
@@ -18,6 +18,37 @@ async function withTransport(run: () => Promise<void>) {
         globalThis.window = previousWindow;
     }
 }
+
+test("late authentication failures never sign out a replacement session, even for the same account", () =>
+    withTransport(async () => {
+        const previous = useUserStore.getState();
+        const login = (id: string) => previous.setSession({ id, username: id, displayName: id, avatarUrl: "" });
+        const invalid: string[] = [];
+        window.dispatchEvent = (event) => { invalid.push(event.type); return true; };
+        const file = new File(["fixture"], "photo.png", { type: "image/png" });
+        try {
+            for (const status of [401, 403]) {
+                globalThis.fetch = (async () => Response.json({ error: { message: "当前账号已停用" } }, { status })) as typeof fetch;
+                for (const request of [
+                    () => serverRequest("/api/cultivation/me"), () => uploadProfileAvatar(file),
+                    () => uploadServerAsset(file, "image"), () => fetchServerAssetBlob("asset"), () => downloadAccountExport(),
+                ]) {
+                    for (const next of ["bob", "alice"]) {
+                        login("alice");
+                        const pending = request();
+                        previous.clearSession();
+                        login(next);
+                        await assert.rejects(pending, { status });
+                        assert.deepEqual(invalid, []);
+                    }
+                    await assert.rejects(request(), { status });
+                    assert.deepEqual(invalid.splice(0), ["canvas:auth-invalid"]);
+                }
+            }
+        } finally {
+            useUserStore.setState(previous);
+        }
+    }));
 
 test("server errors preserve stable business codes independently of display wording", () =>
     withTransport(async () => {

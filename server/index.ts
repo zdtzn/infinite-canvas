@@ -467,7 +467,7 @@ async function route(request: Request, requestId: string) {
     }
     if (url.pathname === "/api/auth/logout" && request.method === "POST") {
         enforceSameOrigin(request);
-        return logout();
+        return logout(request);
     }
     if (url.pathname.startsWith("/api/")) {
         enforceSameOrigin(request);
@@ -877,7 +877,9 @@ function publicAuthUser(user: UserRecord) {
     };
 }
 
-function logout() {
+function logout(request: Request) {
+    const session = optionalSession(request);
+    if (session) assertExpectedUser(request, session);
     const headers = new Headers();
     headers.append("Set-Cookie", expiredSessionCookie(secureCookies));
     headers.append("Set-Cookie", expiredIdentityCookie(secureCookies));
@@ -888,14 +890,18 @@ function optionalSession(request: Request) {
     return readSessionToken(readCookie(request, "canvas_session"), state.auth.sessionSecret);
 }
 
+function assertExpectedUser(request: Request, session: SessionPayload) {
+    const expectedUserId = request.headers.get("x-expected-user-id")?.trim();
+    if (expectedUserId && expectedUserId !== session.userId) throw new HttpError(409, "账号已经切换，本次后台同步已取消");
+}
+
 function requireSession(request: Request) {
     const session = optionalSession(request);
     if (!session) throw new HttpError(401, "请先登录");
     const user = state.users[session.userId];
     if (!user || isUserDisabled(user)) throw new HttpError(403, "当前账号已停用");
     if (!isCurrentSession(session, user)) throw new HttpError(401, "登录状态已失效，请重新登录");
-    const expectedUserId = request.headers.get("x-expected-user-id")?.trim();
-    if (expectedUserId && expectedUserId !== session.userId) throw new HttpError(409, "账号已经切换，本次后台同步已取消");
+    assertExpectedUser(request, session);
     return session;
 }
 

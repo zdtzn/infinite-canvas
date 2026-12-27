@@ -39,7 +39,7 @@ test("asset request forwards abort and pre-aborted requests never fetch", async 
     const controller = new AbortController();
     const requests: RequestInit[] = [];
     const upload = loadFunction("./server-api.ts", "uploadServerAsset", {
-        FormData, mimeExtension: () => "png", expectedUserHeaders: () => ({}),
+        FormData, mimeExtension: () => "png", requestIdentity: () => ({ headers: {} }),
         fetch: async (_url: string, init: RequestInit) => { requests.push(init); return {}; }, readJsonResponse: async () => ({}),
     });
     const blob = new Blob();

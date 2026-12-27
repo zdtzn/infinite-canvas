@@ -13,6 +13,37 @@ const cookies = cookie => cookie.split("; ").map((pair) => {
     return { name: pair.slice(0, split), value: pair.slice(split + 1), url: base };
 });
 const { chromium } = await import(process.env.PROMPT_QA_PLAYWRIGHT ? pathToFileURL(process.env.PROMPT_QA_PLAYWRIGHT).href : "playwright");
+// Let the server finish normally, then deliver one response after a user action.
+async function holdResponse(page, path) {
+    const received = Promise.withResolvers();
+    await page.route("**" + path, async route => {
+        try {
+            received.resolve({ route, response: await route.fetch({ timeout: 8000 }) });
+        } catch (error) {
+            received.reject(error);
+        }
+    }, { times: 1 });
+    return {
+        async ready() {
+            let timer;
+            try {
+                const timeout = new Promise((_, reject) => {
+                    timer = setTimeout(() => reject(new Error("No response for " + path)), 8000);
+                });
+                const { response } = await Promise.race([received.promise, timeout]);
+                assert(response.ok(), path);
+            } finally {
+                clearTimeout(timer);
+            }
+        },
+        async finish() {
+            const { route, response } = await received.promise;
+            await route.fulfill({ response });
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        },
+    };
+}
+
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
     for (const { width, cookie, userId } of sessions) {
@@ -23,6 +54,8 @@ try {
         const page = await context.newPage();
         page.setDefaultTimeout(8000);
         const errors = [];
+        let statusReads = 0;
+        page.on("request", request => { if (request.url() === base + "/api/auth/status") statusReads++; });
         page.on("pageerror", (error) => errors.push(error.message));
         page.on("response", (response) => { if (response.status() === 429) errors.push("rate limited " + new URL(response.url()).pathname); });
         const api = "/api/admin/cultivation/";
@@ -45,9 +78,14 @@ try {
             return attempts.length === 1 ? route.abort() : route.fulfill({ response });
         });
 
+        const auth = await holdResponse(page, "/api/auth/status");
         await page.goto("/admin/cultivation");
+        await auth.ready();
+        assert.equal(await page.locator(".cultivation-admin-page, .app-top-nav, .login-realm-form").count(), 0);
+        await auth.finish();
         const avatar = page.locator("[data-user-id]").filter({ hasText: "🌙昵称" }).locator(".cultivation-user-avatar");
         assert.equal(await avatar.textContent(), "🌙");
+        assert.equal(statusReads, 1, "preparing the workspace must not repeat the initial login check");
         await page.getByPlaceholder("搜索昵称或 UID").fill(id);
         await page.waitForURL(url => url.searchParams.get("search") === id);
         await open();
@@ -120,7 +158,9 @@ try {
         } finally {
             await threshold(first.requiredXp);
         }
+        const oldProfile = await holdResponse(page, "/api/cultivation/me");
         await page.goto("/admin/cultivation?tab=imperial");
+        await oldProfile.ready();
         const mode = page.getByRole("switch", { name: "帝临模式" });
         const welcome = page.getByRole("switch", { name: "入场礼遇" });
         await mode.waitFor();
@@ -140,10 +180,15 @@ try {
             await page.getByText("尚未修改").waitFor();
         };
         await save("暂停专属动效");
+        await oldProfile.finish();
+        await button(/查看斗帝身份/).click();
+        const card = page.getByRole("region", { name: "斗帝身份" });
+        await card.locator('.imperial-emblem[data-effects="silent"]').waitFor();
+        await page.keyboard.press("Escape");
+        await card.waitFor({ state: "detached" });
         await page.goto("/");
         await page.locator(".home-hero-stage .shj-hero").waitFor();
         await button(/查看斗帝身份/).click();
-        const card = page.getByRole("region", { name: "斗帝身份" });
         await card.waitFor();
         assert.equal(await card.getByRole("switch").count(), 0);
         assert.equal(await card.locator(".imperial-emblem").getAttribute("data-effects"), "silent");
@@ -228,6 +273,27 @@ try {
             assert(await checkLayout());
         }
         console.log(`PASS: ${width}px imperial policy, defaults, legacy preferences, nameplate, homepage spacing and gallery preview`);
+        // Hold a real successful response past logout. The next login form must
+        // survive the previous account's upload without a session restart.
+        await page.locator(".home-studio-profile").click();
+        const upload = await holdResponse(page, "/api/profile/avatar");
+        await page.locator('input[type="file"][accept*="image/png"]').first().setInputFiles({
+            name: "avatar.png", mimeType: "image/png",
+            buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDk0AAAAASUVORK5CYII=", "base64"),
+        });
+        await upload.ready();
+        // On mobile simulate another tab having switched the shared login.
+        const other = sessions.find(row => row.width !== width);
+        if (mobile) await context.addCookies(cookies(other.cookie));
+        await button("打开账户菜单").click();
+        await page.getByText("退出登录", { exact: true }).click();
+        const username = page.locator("input[autocomplete=username]");
+        await username.fill("下一位用户");
+        const status = await (await context.request.get("/api/auth/status")).json();
+        assert.equal(status.user?.userId, mobile ? other.userId : undefined);
+        await upload.finish();
+        assert.equal(await username.inputValue(), "下一位用户");
+        console.log(`PASS: ${width}px delayed avatar upload does not restore a signed-out user`);
         assert.deepEqual(errors, []);
         await context.close();
         console.log(`PASS: ${width}px real browser, durable balance replay, exact model, usage and rule-change rollback`);

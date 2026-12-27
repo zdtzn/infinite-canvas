@@ -8,7 +8,7 @@ import { canvasThemes } from "@/lib/canvas-theme";
 import { userFacingErrorMessage } from "@/lib/friendly-error";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { PUBLIC_MODE } from "@/constant/runtime-config";
-import { changePersonalPassword, downloadAccountExport, logoutAccess, revokeAllServerSessions } from "@/services/server-api";
+import { changePersonalPassword, downloadAccountExport, logoutAccess, revokeAllServerSessions, ServerRequestError } from "@/services/server-api";
 import { useUserStore } from "@/stores/use-user-store";
 import { useImperialMode } from "@/features/cultivation/imperial-mode";
 import { cn } from "@/lib/utils";
@@ -92,6 +92,21 @@ export function UserStatusActions({ showTaskCenter = true, showWorkspaceMenu = t
     const { isDouEmperor, isImperialMode } = useImperialMode();
     const canvasTheme = canvasThemes[theme];
     const versionStyle: CSSProperties | undefined = variant === "canvas" ? { color: canvasTheme.node.text } : undefined;
+    const logout = async () => {
+        const { sessionRevision } = useUserStore.getState();
+        try {
+            await logoutAccess();
+        } catch (error) {
+            if (useUserStore.getState().sessionRevision !== sessionRevision) return;
+            if (error instanceof ServerRequestError && error.status === 409) {
+                message.info("本页已退出，其他标签页登录的新账号不受影响");
+            } else {
+                message.warning("本页已退出，但服务器未确认。请联网后刷新，确认已退出登录。");
+            }
+        } finally {
+            if (useUserStore.getState().sessionRevision === sessionRevision) clearSession();
+        }
+    };
     const exportAccount = async () => {
         try {
             const blob = await downloadAccountExport(user?.id);
@@ -156,7 +171,7 @@ export function UserStatusActions({ showTaskCenter = true, showWorkspaceMenu = t
                   icon: <LogOut className="size-4" />,
                   danger: true,
                   label: "退出登录",
-                  onClick: () => void logoutAccess().finally(clearSession),
+                  onClick: () => void logout(),
               },
           ]
         : [];

@@ -13,12 +13,14 @@ export type LocalUser = {
 
 type UserStore = {
     user: LocalUser | null;
+    sessionRevision: number;
     setSession: (user: LocalUser) => void;
     clearSession: () => void;
 };
 
 export const useUserStore = create<UserStore>()((set) => ({
     user: null,
-    setSession: (user) => set({ user }),
-    clearSession: () => set({ user: null }),
+    sessionRevision: 0,
+    setSession: (user) => set((state) => ({ user, sessionRevision: state.sessionRevision + 1 })),
+    clearSession: () => set((state) => ({ user: null, sessionRevision: state.sessionRevision + 1 })),
 }));

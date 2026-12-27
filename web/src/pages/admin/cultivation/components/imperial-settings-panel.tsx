@@ -3,10 +3,10 @@ import { App, Button, Input, Spin, Switch } from "antd";
 import { RotateCcw } from "lucide-react";
 import { useState } from "react";
 
-import { defaultImperialSettings, imperialIntensityLabels, sameImperialSettings, type ImperialEffects, type ImperialSettings } from "../../../../../../shared/imperial-settings";
+import { defaultImperialSettings, DOU_EMPEROR_REALM_ID, imperialIntensityLabels, sameImperialSettings, type ImperialEffects, type ImperialSettings } from "../../../../../../shared/imperial-settings";
 import { ImperialEmblem } from "@/features/cultivation/imperial-emblem";
-import { cultivationProfileQueryKey } from "@/features/cultivation/queries";
-import { fetchCultivationConfiguration, ServerRequestError, updateImperialSettings } from "@/services/server-api";
+import { cultivationProfileQueryKeyFor } from "@/features/cultivation/queries";
+import { fetchCultivationConfiguration, ServerRequestError, updateImperialSettings, type CultivationProfile } from "@/services/server-api";
 import { useUserStore } from "@/stores/use-user-store";
 import { LoadError, useEditorGuard } from "./admin-tools";
 
@@ -22,6 +22,7 @@ export function ImperialSettingsPanel({ current, error, retry }: { current?: Imp
     const { message } = App.useApp();
     const client = useQueryClient();
     const account = useUserStore((state) => state.user?.id);
+    const sessionRevision = useUserStore((state) => state.sessionRevision);
     const [edit, setEdit] = useState<{ original: ImperialSettings; draft: ImperialSettings }>();
     const [reason, setReason] = useState("");
     const [reloading, setReloading] = useState(false);
@@ -34,11 +35,19 @@ export function ImperialSettingsPanel({ current, error, retry }: { current?: Imp
         mutationFn: ({ draft, original, reason, userId }: { draft: ImperialSettings; original: ImperialSettings; reason: string; userId: string }) =>
             updateImperialSettings(draft, original, reason, userId),
         onSuccess: async (data, { userId }) => {
-            if (useUserStore.getState().user?.id !== userId) return;
-            await client.cancelQueries({ queryKey: configKey });
-            if (useUserStore.getState().user?.id !== userId) return;
+            if (useUserStore.getState().sessionRevision !== sessionRevision) return;
+            const profileKey = cultivationProfileQueryKeyFor(userId);
+            // An invalidation alone would reuse a still-pending first profile read.
+            await Promise.all([client.cancelQueries({ queryKey: configKey }), client.cancelQueries({ queryKey: profileKey })]);
+            const current = useUserStore.getState();
+            if (current.sessionRevision !== sessionRevision || current.user?.id !== userId) return;
             client.setQueryData(configKey, data);
-            void client.invalidateQueries({ queryKey: cultivationProfileQueryKey });
+            if (current.user.realmId === DOU_EMPEROR_REALM_ID) {
+                useUserStore.setState({ user: { ...current.user, imperial: data.imperial } });
+            }
+            client.setQueryData<CultivationProfile>(profileKey, (profile) =>
+                profile?.realmId === DOU_EMPEROR_REALM_ID ? { ...profile, imperial: data.imperial } : profile);
+            void client.invalidateQueries({ queryKey: profileKey });
             void client.invalidateQueries({ queryKey: ["admin", "cultivation", "audit-logs"] });
             void client.invalidateQueries({ queryKey: ["admin", "cultivation", "records", "audit-logs"] });
             reset();

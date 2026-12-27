@@ -228,8 +228,9 @@ export async function changePersonalPassword(currentPassword: string, newPasswor
 }
 
 export async function downloadAccountExport(expectedUserId?: string) {
-    const response = await fetch("/api/account/export", { headers: expectedUserHeaders(undefined, expectedUserId), credentials: "same-origin" });
-    if (!response.ok) await throwResponseError(response);
+    const { headers, sessionRevision } = requestIdentity(undefined, expectedUserId);
+    const response = await fetch("/api/account/export", { headers, credentials: "same-origin" });
+    if (!response.ok) await throwResponseError(response, sessionRevision);
     return response.blob();
 }
 
@@ -345,9 +346,10 @@ export async function uploadServerAsset(blob: Blob, prefix: string, storageKey?:
     form.set("file", blob, `asset.${mimeExtension(blob.type)}`);
     form.set("prefix", prefix);
     if (storageKey) form.set("storageKey", storageKey);
-    const response = await fetch("/api/assets", { method: "POST", body: form, headers: expectedUserHeaders(undefined, expectedUserId), credentials: "same-origin", signal });
+    const { headers, sessionRevision } = requestIdentity(undefined, expectedUserId);
+    const response = await fetch("/api/assets", { method: "POST", body: form, headers, credentials: "same-origin", signal });
     signal?.throwIfAborted();
-    return readJsonResponse<{ asset: ServerAsset }>(response);
+    return readJsonResponse<{ asset: ServerAsset }>(response, sessionRevision);
 }
 
 export async function promoteServerJobAsset(sourceUrl: string, expectedUserId?: string, signal?: AbortSignal) {
@@ -360,8 +362,9 @@ export async function promoteServerJobAsset(sourceUrl: string, expectedUserId?: 
 }
 
 export async function fetchServerAssetBlob(storageKey: string, expectedUserId?: string) {
-    const response = await fetch(`/api/assets/${encodeURIComponent(storageKey)}`, { headers: expectedUserHeaders(undefined, expectedUserId), credentials: "same-origin" });
-    if (!response.ok) await throwResponseError(response);
+    const { headers, sessionRevision } = requestIdentity(undefined, expectedUserId);
+    const response = await fetch(`/api/assets/${encodeURIComponent(storageKey)}`, { headers, credentials: "same-origin" });
+    if (!response.ok) await throwResponseError(response, sessionRevision);
     return response.blob();
 }
 
@@ -461,8 +464,9 @@ export async function deleteServerGenerationHistoryItems(kind: "image" | "video"
 export async function uploadProfileAvatar(file: File) {
     const form = new FormData();
     form.set("file", file, file.name || `avatar.${mimeExtension(file.type)}`);
-    const response = await fetch("/api/profile/avatar", { method: "POST", body: form, headers: expectedUserHeaders(), credentials: "same-origin" });
-    return readJsonResponse<{ asset: ServerAsset; avatarUrl: string }>(response);
+    const { headers, sessionRevision } = requestIdentity();
+    const response = await fetch("/api/profile/avatar", { method: "POST", body: form, headers, credentials: "same-origin" });
+    return readJsonResponse<{ asset: ServerAsset; avatarUrl: string }>(response, sessionRevision);
 }
 
 export async function deleteProfileAvatar() {
@@ -867,7 +871,7 @@ export async function serverRequest<T = unknown>(url: string, options: ServerReq
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(new DOMException("Timeout", "TimeoutError")), options.timeoutMs || 30_000);
     const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
-    const headers = expectedUserHeaders(options.headers, options.expectedUserId);
+    const { headers, sessionRevision } = requestIdentity(options.headers, options.expectedUserId);
     let body: BodyInit | undefined;
     if (options.body !== undefined) {
         if (options.body instanceof FormData) {
@@ -881,7 +885,7 @@ export async function serverRequest<T = unknown>(url: string, options: ServerReq
     try {
         const response = await fetch(url, { ...requestOptions, headers, body, signal, credentials: "same-origin" });
         if (response.status === 204) return undefined as T;
-        return await readJsonResponse<T>(response);
+        return await readJsonResponse<T>(response, sessionRevision);
     } catch (error) {
         if (error instanceof ServerRequestError) throw error;
         if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
@@ -893,11 +897,13 @@ export async function serverRequest<T = unknown>(url: string, options: ServerReq
     }
 }
 
-function expectedUserHeaders(headers?: HeadersInit, expectedUserId?: string) {
+function requestIdentity(headers?: HeadersInit, expectedUserId?: string) {
+    const { user, sessionRevision } = useUserStore.getState();
     const result = new Headers(headers);
-    const userId = expectedUserId === undefined ? useUserStore.getState().user?.id || "" : expectedUserId.trim();
+    const userId = expectedUserId === undefined ? user?.id || "" : expectedUserId.trim();
     if (userId) result.set("X-Expected-User-Id", userId);
-    return result;
+    // An old request must not sign out a newer login, including a second login to the same account.
+    return { headers: result, sessionRevision: user && user.id === userId ? sessionRevision : undefined };
 }
 
 export function fetchServerResource(input: RequestInfo | URL, init: RequestInit = {}, expectedUserId?: string) {
@@ -905,27 +911,30 @@ export function fetchServerResource(input: RequestInfo | URL, init: RequestInit 
     const sameOrigin = typeof window === "undefined" || new URL(target, window.location.href).origin === window.location.origin;
     return fetch(input, {
         ...init,
-        headers: sameOrigin ? expectedUserHeaders(init.headers, expectedUserId) : init.headers,
+        headers: sameOrigin ? requestIdentity(init.headers, expectedUserId).headers : init.headers,
         credentials: "same-origin",
     });
 }
 
-async function readJsonResponse<T>(response: Response) {
+async function readJsonResponse<T>(response: Response, sessionRevision: number | undefined) {
     const text = await response.text();
     const payload = text ? safeJson(text) : {};
-    if (!response.ok) throwResponsePayload(response.status, payload, response.headers.get("x-request-id") || undefined);
+    if (!response.ok) throwResponsePayload(sessionRevision, response.status, payload, response.headers.get("x-request-id") || undefined);
     return payload as T;
 }
 
-async function throwResponseError(response: Response): Promise<never> {
+async function throwResponseError(response: Response, sessionRevision: number | undefined): Promise<never> {
     const text = await response.text();
-    throwResponsePayload(response.status, text ? safeJson(text) : {}, response.headers.get("x-request-id") || undefined);
+    throwResponsePayload(sessionRevision, response.status, text ? safeJson(text) : {}, response.headers.get("x-request-id") || undefined);
 }
 
-function throwResponsePayload(status: number, payload: unknown, headerRequestId?: string): never {
+function throwResponsePayload(sessionRevision: number | undefined, status: number, payload: unknown, headerRequestId?: string): never {
     const originalMessage = readServerError(payload);
     const message = friendlyErrorMessage(originalMessage, status);
-    if (status === 401 || (status === 403 && message.includes("账号已停用"))) window.dispatchEvent(new Event("canvas:auth-invalid"));
+    const invalid = status === 401 || (status === 403 && message.includes("账号已停用"));
+    if (invalid && sessionRevision !== undefined && sessionRevision === useUserStore.getState().sessionRevision) {
+        window.dispatchEvent(new Event("canvas:auth-invalid"));
+    }
     const code = payload && typeof payload === "object" ? (payload as { error?: { code?: unknown } }).error?.code : undefined;
     throw new ServerRequestError(message, status, readServerRequestId(payload) || headerRequestId, typeof code === "string" ? code : undefined);
 }

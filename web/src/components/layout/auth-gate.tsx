@@ -3,7 +3,7 @@ import { type ReactNode, Suspense, useEffect, useState } from "react";
 import { preload } from "react-dom";
 
 import { LOGIN_TRANSITION_MS, LoginRealmBackground, LoginTransition, selectLoginTransitionMessage } from "@/components/auth/login-realm";
-import { preloadAccountSessionRuntime } from "@/components/layout/account-session-controller";
+import { AccountSessionController, preloadAccountSessionRuntime } from "@/components/layout/account-session-controller";
 import { DOU_EMPEROR_REALM_ID } from "../../../../shared/imperial-settings";
 import { fetchAuthStatus, loginAccess, setupAccess, registerAccess, type AuthUser } from "@/services/server-api";
 import { useUserStore, type LocalUser } from "@/stores/use-user-store";
@@ -95,6 +95,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         setError("");
         try {
             const result = configured ? (values.register ? await registerAccess(values) : await loginAccess(values)) : await setupAccess(values);
+            setConfigured(true);
             void preloadAccountSessionRuntime();
             preloadHomeBackground(result.user);
             setTransitionMessage(selectLoginTransitionMessage(result.user.userId));
@@ -109,16 +110,21 @@ export function AuthGate({ children }: { children: ReactNode }) {
         }
     };
 
-    if (!PUBLIC_MODE) return <>{children}</>;
-    if (transitionMessage) return <LoginTransition message={transitionMessage} />;
-    if (loading) return <AuthLoadingScreen />;
-    if (user) return <>{children}</>;
+    // Keep both gates mounted across sign-in and sign-out. Preparing a workspace
+    // must not restart the authentication request or skip logout cleanup.
+    const renderContent = () => {
+        if (!PUBLIC_MODE) return <>{children}</>;
+        if (transitionMessage) return <LoginTransition message={transitionMessage} />;
+        if (loading) return <AuthLoadingScreen />;
+        if (user) return <>{children}</>;
 
-    return (
-        <Suspense fallback={<AuthLoadingScreen />}>
-            <LoginFormView configured={configured} registrationEnabled={registrationEnabled} passwordResetEnabled={passwordResetEnabled} error={error} submitting={submitting} submit={submit} />
-        </Suspense>
-    );
+        return (
+            <Suspense fallback={<AuthLoadingScreen />}>
+                <LoginFormView configured={configured} registrationEnabled={registrationEnabled} passwordResetEnabled={passwordResetEnabled} error={error} submitting={submitting} submit={submit} />
+            </Suspense>
+        );
+    };
+    return <AccountSessionController>{renderContent()}</AccountSessionController>;
 }
 
 function AuthLoadingScreen() {

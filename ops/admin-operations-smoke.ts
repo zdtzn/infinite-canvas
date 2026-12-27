@@ -71,6 +71,19 @@ try {
     };
     const adminCookie = await login("Smoke-Admin");
     const memberCookie = await login("Smoke-Member");
+    const logout = (cookie: string, owner: string) => fetch(base + "/api/auth/logout", {
+        method: "POST", headers: { Cookie: cookie, Origin: base, "X-Expected-User-Id": owner },
+    });
+    // An older tab still shows the administrator, but a different account now owns the browser cookies.
+    const stale = await logout(memberCookie, "admin");
+    assert.equal(stale.headers.has("set-cookie"), false, "a stale tab must not expire another account's cookies");
+    await read(stale, 409);
+    for (const cookie of [memberCookie, ""]) {
+        const current = await logout(cookie, memberId);
+        assert.equal(current.headers.getSetCookie().length, 2);
+        await read(current);
+    }
+    console.log("PASS: logout respects the current browser account and still clears expired sessions");
     await login("Smoke-Member");
     await read(await request("POST", "/api/auth/login", { displayName: "Smoke-Other", personalCode: "WrongPassword8391!" }), 401);
     const balancePath = (userId: string) => `/api/admin/cultivation/users/${encodeURIComponent(userId)}/image-balance`;

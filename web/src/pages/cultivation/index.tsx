@@ -50,7 +50,6 @@ export default function CultivationPage() {
     const queryClient = useQueryClient();
     const { data, isLoading, isError, refetch } = useCultivationProfile();
     const user = useUserStore((state) => state.user);
-    const setSession = useUserStore((state) => state.setSession);
     const { isDouEmperor } = useImperialMode();
     const avatarInputRef = useRef<HTMLInputElement>(null);
     const [avatarUploading, setAvatarUploading] = useState(false);
@@ -60,7 +59,7 @@ export default function CultivationPage() {
     const uploadAvatar = async (event: ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
         event.target.value = "";
-        if (!file) return;
+        if (!file || !user || user.id !== profileUserId) return;
         if (file.size > MAX_AVATAR_BYTES) {
             message.error("头像文件不能超过 2 MB");
             return;
@@ -71,13 +70,17 @@ export default function CultivationPage() {
         }
 
         setAvatarUploading(true);
+        const { sessionRevision } = useUserStore.getState();
         try {
             const result = await uploadProfileAvatar(file);
-            if (user) setSession({ ...user, avatarUrl: result.avatarUrl });
-            if (profileUserId) queryClient.setQueryData<CultivationProfile>(cultivationProfileQueryKeyFor(profileUserId), (profile) => (profile ? { ...profile, avatarUrl: result.avatarUrl } : profile));
+            const current = useUserStore.getState();
+            if (current.sessionRevision !== sessionRevision || current.user?.id !== profileUserId) return;
+            useUserStore.setState({ user: { ...current.user, avatarUrl: result.avatarUrl } });
+            queryClient.setQueryData<CultivationProfile>(cultivationProfileQueryKeyFor(profileUserId), (profile) => (profile ? { ...profile, avatarUrl: result.avatarUrl } : profile));
             void queryClient.invalidateQueries({ queryKey: cultivationProfileQueryKey });
             message.success("头像已更新");
         } catch (reason) {
+            if (useUserStore.getState().sessionRevision !== sessionRevision) return;
             message.error(userFacingErrorMessage(reason, "头像暂时未能上传，请稍后再试"));
         } finally {
             setAvatarUploading(false);

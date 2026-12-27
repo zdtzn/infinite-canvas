@@ -5,7 +5,6 @@ import { App, ConfigProvider } from "antd";
 import zhCN from "antd/locale/zh_CN";
 
 import { AuthGate } from "@/components/layout/auth-gate";
-import { AccountSessionController } from "@/components/layout/account-session-controller";
 import { ImperialModeProvider } from "@/features/cultivation/imperial-mode";
 import { getAntThemeConfig } from "@/lib/app-theme";
 import { lazyRoute } from "@/lib/lazy-route";
@@ -44,16 +43,14 @@ export function AppProviders({ children }: { children: ReactNode }) {
         <ConfigProvider locale={zhCN} theme={getAntThemeConfig(dark)}>
             <App>
                 <QueryClientProvider client={queryClient}>
-                    <AccountSessionController>
-                        <AuthGate>
-                            <ImperialModeProvider>
-                                <Suspense fallback={null}>
-                                    <ClientRootInit />
-                                </Suspense>
-                                {children}
-                            </ImperialModeProvider>
-                        </AuthGate>
-                    </AccountSessionController>
+                    <AuthGate>
+                        <ImperialModeProvider>
+                            <Suspense fallback={null}>
+                                <ClientRootInit />
+                            </Suspense>
+                            {children}
+                        </ImperialModeProvider>
+                    </AuthGate>
                 </QueryClientProvider>
             </App>
         </ConfigProvider>
