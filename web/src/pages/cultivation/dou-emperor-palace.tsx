@@ -1,5 +1,5 @@
-import { Suspense, useState, type ChangeEvent, type RefObject } from "react";
-import { RotateCcw } from "lucide-react";
+import { Suspense, useRef, useState, type ChangeEvent, type RefObject } from "react";
+import { Flame, RotateCcw } from "lucide-react";
 import { useImperialMode } from "@/features/cultivation/imperial-mode";
 import { lazyRoute } from "@/lib/lazy-route";
 import type { LucideIcon } from "lucide-react";
@@ -10,7 +10,7 @@ import { ProfileAvatarImage } from "@/components/ui/profile-avatar-image";
 import type { CultivationProfile } from "@/services/server-api";
 import "./dou-emperor-palace.css";
 import "./sovereign-domain.css";
-import { WorkConstellation } from "./work-constellation";
+import { FlameRanking } from "./flame-ranking";
 import { RealmCollection } from "./realm-collection";
 
 const ImperialCeremony = lazyRoute(() => import("@/features/cultivation/imperial-ceremony"));
@@ -26,6 +26,7 @@ type DouEmperorPalaceProps = {
 
 export function DouEmperorPalace({ profile, avatarUrl, avatarUploading, avatarInputRef, onAvatarChange, admin }: DouEmperorPalaceProps) {
     const [replay, setReplay] = useState(false);
+    const ranking = useRef<HTMLElement>(null);
     const { effects } = useImperialMode();
     const capabilities = profile.capabilities;
     const modelUsage = profile.modelUsage || [];
@@ -109,6 +110,10 @@ export function DouEmperorPalace({ profile, avatarUrl, avatarUploading, avatarIn
                         <ArrowUpRight className="size-4" aria-hidden="true" />
                     </Link>
                     <button type="button" className="dep-replay" onClick={() => setReplay(true)}><RotateCcw size={15} />{effects === "silent" ? "静览登临" : "重温登临"}</button>
+                    <button type="button" className="dep-replay" onClick={() => {
+                        ranking.current?.focus({ preventScroll: true });
+                        ranking.current?.scrollIntoView({ block: "start" });
+                    }}><Flame size={16} aria-hidden="true" />异火榜</button>
                     </div>
                     </div>
                 </div>
@@ -129,7 +134,7 @@ export function DouEmperorPalace({ profile, avatarUrl, avatarUploading, avatarIn
                     </section>
                 ) : null}
 
-                <WorkConstellation key={profile.userId} owner={profile.userId} />
+                <FlameRanking key={profile.userId} ref={ranking} owner={profile.userId} />
                 <div className="dep-below-fold">
                     <RealmCollection realmId="realm-dou-emperor" />
                 </div>

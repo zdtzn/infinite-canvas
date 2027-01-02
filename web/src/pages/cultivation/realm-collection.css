@@ -151,7 +151,12 @@
     .palace-redesign .dep-create-action { padding:8px 12px; min-height:44px; letter-spacing:0; font-size:14px; }
     .palace-redesign .dep-replay { padding:0 6px; font-size:13px; }
 }
-@media(max-width:355px) {
+@media (max-width: 379px), (min-width: 761px) and (max-width: 989px) {
+    .palace-redesign .dep-studio-actions { gap: 4px; }
     .palace-redesign .dep-create-action svg:last-child { display:none; }
-    .palace-redesign .dep-create-action { padding:6px; }
+    .palace-redesign .dep-create-action { padding: 6px; font-size: 14px; letter-spacing: 0; }
+    .palace-redesign .dep-replay { padding-inline: 4px; font-size: 13px; }
+}
+@media (max-width: 345px) {
+    .palace-redesign .dep-replay:first-of-type svg { display: none; }
 }

@@ -40,6 +40,7 @@ function renderWithProfile(content: ReactNode, overrides: Partial<CultivationPro
     assert.ok(html.includes("升级不赠送每日图片额度"));
     assert.ok(!html.includes("已使用 0 / 0 次"));
     assert.ok(!html.includes("剩余 0 次"));
+    assert.doesNotMatch(html, /异火榜|heavenly-flames-/);
 }
 
 {
@@ -47,7 +48,15 @@ function renderWithProfile(content: ReactNode, overrides: Partial<CultivationPro
     assert.ok(html.includes("7<small>次</small>"));
     assert.ok(html.includes("今日落笔，已留新篇。"));
     assert.ok(!html.includes("今日尚未落笔"));
-    assert.doesNotMatch(html, /图片生成免费不限次数|每张消耗 1 灵卷/);
+    assert.doesNotMatch(html, /图片生成免费不限次数|每张消耗 1 灵卷|命星图|点亮命星|星标作品/);
+    assert.ok(html.includes("异火榜"));
+    const ranks = Array.from(html.matchAll(/aria-label="第(\d+)位，([^"]+)"/g));
+    assert.deepEqual(ranks.map(match => Number(match[1])), Array.from({ length: 23 }, (_, i) => i + 1));
+    assert.equal(new Set(ranks.map(match => match[2])).size, 23);
+    assert.equal(ranks[0][2], "帝炎");
+    assert.equal(ranks[18][2], "青莲地心火");
+    assert.equal(ranks[22][2], "玄黄炎");
+    assert.ok(html.includes("以此火起稿"));
 }
 
 {
@@ -65,9 +74,11 @@ function renderWithProfile(content: ReactNode, overrides: Partial<CultivationPro
     assert.ok(image.includes("本次占用 1 灵卷"));
     assert.ok(image.includes("每张消耗 1 灵卷"));
     assert.ok(!image.includes("今日剩余 0 次"));
+    assert.ok(!image.includes("星标作品"));
     const emperor = renderWithProfile(<ImagePage />, emperorProfile);
     assert.ok(emperor.includes("今日不限次数"));
     assert.ok(!emperor.includes("本次占用 1 灵卷"));
+    assert.ok(emperor.includes("星标作品"));
     const video = renderWithProfile(<VideoPage />);
     assert.ok(video.includes("其他服务额度 · 今日剩余 8 次"));
     assert.doesNotMatch(video, /今日剩余 0 次|灵卷不足|今日斗气已经耗尽/);

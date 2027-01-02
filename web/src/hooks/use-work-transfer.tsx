@@ -8,6 +8,7 @@ import { resolveImageUrl } from "@/services/image-storage";
 import { takeTransfer } from "@/services/work-transfer";
 import { useUserStore } from "@/stores/use-user-store";
 import type { ImageRecipe, RecipeConfig } from "@/lib/image-recipe";
+import type { WorkRecipe } from "@/lib/work-recipe";
 
 export function useWorkTransfer(owner: string, ready: boolean, adoptText: (text: string) => void, apply: (recipe: ImageRecipe, config?: RecipeConfig) => void) {
     const { message } = App.useApp();
@@ -33,7 +34,6 @@ export function useWorkTransfer(owner: string, ready: boolean, adoptText: (text:
         else setPreview(value);
     }, [adoptText, location, message, navigate, owner, ready]);
 
-    if (!preview) return null;
     async function accept() {
         if (!preview || loading) return;
         const { work } = preview;
@@ -51,7 +51,7 @@ export function useWorkTransfer(owner: string, ready: boolean, adoptText: (text:
         }
     }
 
-    return (
+    const dialog = preview && (
         <Modal open title={`沿用${preview.source}配方 · ${preview.work.version}`} okText="带入草稿" cancelText="保留当前草稿"
             onOk={accept} onCancel={() => { if (!loading) setPreview(undefined); }} confirmLoading={loading}
             cancelButtonProps={{ disabled: loading }} width={520} centered>
@@ -61,4 +61,6 @@ export function useWorkTransfer(owner: string, ready: boolean, adoptText: (text:
             </div>
         </Modal>
     );
+    const previewStar = ready ? (work: WorkRecipe) => setPreview({ kind: "recipe", work, source: "星标作品" }) : undefined;
+    return { dialog, previewStar };
 }

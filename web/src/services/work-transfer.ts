@@ -1,7 +1,7 @@
 import { nanoid } from "nanoid";
 import type { WorkRecipe } from "@/lib/work-recipe";
 
-type Payload = { kind: "excerpt"; prompt: string } | { kind: "recipe"; work: WorkRecipe; source: "命星" | "洞天" };
+type Payload = { kind: "excerpt"; prompt: string } | { kind: "recipe"; work: WorkRecipe; source: "星标作品" | "洞天" };
 let current: { token: string; owner: string; payload: Payload; expires: number } | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 

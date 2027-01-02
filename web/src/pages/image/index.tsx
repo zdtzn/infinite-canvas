@@ -11,6 +11,7 @@ import { useImageDraft } from "./use-image-draft";
 import { ModelPicker } from "@/components/model-picker";
 import { ImagePromptOptimizer } from "@/components/prompts/image-prompt-optimizer";
 import { useWorkStars } from "@/hooks/use-work-stars";
+import { StarredWorks } from "./starred-works";
 import { createStar } from "@/services/work-stars";
 import { useWorkTransfer } from "@/hooks/use-work-transfer";
 import { usePromptAdoption, usePromptTransfer } from "@/hooks/use-prompt-adoption";
@@ -179,7 +180,7 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
     const adoptText = useCallback((value: string) => { remember(); setPrompt(value); }, [remember, setPrompt]);
     const adoptPrompt = usePromptAdoption(prompt, adoptText, historyUserId);
     usePromptTransfer(adoptPrompt, draft.ready);
-    const transferDialog = useWorkTransfer(historyUserId, draft.ready && !!draft.key, adoptPrompt, (next, config) => {
+    const { dialog: transferDialog, previewStar } = useWorkTransfer(historyUserId, draft.ready && !!draft.key, adoptPrompt, (next, config) => {
         referenceQueue.reset();
         draft.replace(next, config);
         showPane("editor");
@@ -788,7 +789,7 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
         try {
             if (stars.isError) {
                 await stars.refetch();
-                message.info("请检查本机存储后重新点亮");
+                message.info("请检查本机存储后重新添加星标");
                 return;
             }
             const remove = stars.items.some(item => item.id === image.id);
@@ -796,9 +797,9 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
                 ? { remove: image.id }
                 : { add: createStar(await ensureStoredResult(image, operation), resultRecipe(index), previewLog?.id) };
             if (!operation.isCurrent() || !await stars.change(change)) return;
-            message.success(remove ? "命星已熄灭，原作保留" : "已点亮命星，可在本机命宫中回看");
+            message.success(remove ? "已取消星标，原作保留" : "已加入本机的「星标作品」");
         } catch (error) {
-            if (operation.isCurrent()) message.warning(userFacingErrorMessage(error, "命星保存失败，请检查本机存储后重试"));
+            if (operation.isCurrent()) message.warning(userFacingErrorMessage(error, "星标保存失败，请检查本机存储后重试"));
         }
     };
 
@@ -1003,7 +1004,7 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
             await stars.change({ deleted: {
                 logs: deletingIds, jobs: serverJobIds, images: selected.flatMap(log => log.images.map(image => image.id)),
             } }).catch(() => {
-                if (isDouEmperor) message.warning("记录已移除，请在本机命宫核对相关命星");
+                if (isDouEmperor) message.warning("记录已移除，请核对本机的「星标作品」");
             });
             setHistoryRevision((value) => value + 1);
             if (previewLog && deletingIds.includes(previewLog.id)) setPreviewLog(null);
@@ -1650,6 +1651,7 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
                                             返回本次
                                         </Button>
                                     ) : null}
+                                    {isDouEmperor && <StarredWorks stars={stars} onReuse={previewStar} />}
                                     {resultView === "history" ? (
                                         <Button
                                             size="small"
@@ -1836,7 +1838,7 @@ function ImageWorkspace({ historyUserId }: { historyUserId: string }) {
             >
                 <div className="space-y-2">
                     <p>确定从太古遗迹移除选中的 {selectedLogIds.length} 条记录吗？</p>
-                    <p className="text-sm text-stone-500 dark:text-stone-400">已入藏卷阁的图片不会受到影响。{isDouEmperor && "相关命星会从本机命宫移除。"}</p>
+                    <p className="text-sm text-stone-500 dark:text-stone-400">已入藏卷阁的图片不会受到影响。{isDouEmperor && "相关作品也会从本机的「星标作品」中移除。"}</p>
                 </div>
             </Modal>
             <Modal

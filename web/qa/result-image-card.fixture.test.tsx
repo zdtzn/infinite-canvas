@@ -39,6 +39,25 @@ test("shows saving for a generated image that is not yet persisted", () => {
     assert.match(html, /disabled/);
 });
 
+test("imperial result bookmarks stay local to the image workspace", () => {
+    const render = (lit: boolean, persisted: boolean) => renderToStaticMarkup(
+        createElement(ResultImageCard, {
+            image: { ...temporaryImage, persisted },
+            index: 0,
+            savingAsset: false,
+            lit,
+            onStar: async () => {},
+            onContinue: () => undefined,
+            onDownload: () => undefined,
+            onSaveAsset: () => undefined,
+        }),
+    );
+    assert.match(render(false, true), /加星标/);
+    assert.match(render(true, true), /已星标/);
+    assert.doesNotMatch(render(true, true), /命星|命宫/);
+    assert.match(render(false, false), /<button(?=[^>]*aria-pressed="false")(?=[^>]*disabled)/);
+});
+
 test("keeps the normal result card unchanged after the server file is persisted", () => {
     const html = renderToStaticMarkup(
         createElement(ResultImageCard, {

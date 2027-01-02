@@ -147,12 +147,12 @@ export function ResultImageCard({
                     {image.bytes ? <span>{formatBytes(image.bytes)}</span> : null}
                     <span>{formatDuration(image.durationMs)}</span>
                     {onStar && (
-                        <Tooltip title={recoveryPending ? "保存完成后可以点亮" : lit ? "取消展示，保留原作" : "收藏到命宫，仅在本机对自己可见"}>
+                        <Tooltip title={recoveryPending ? "保存完成后可以添加星标" : lit ? "取消星标，保留原作" : "加入星标作品，仅本机当前账号可见"}>
                             <Button size="small" type="text" aria-pressed={!!lit} className="ml-auto !min-h-8 !px-1"
                                 disabled={recoveryPending} loading={lighting}
                                 onClick={async () => { setLighting(true); try { await onStar(); } finally { setLighting(false); } }}
                                 icon={<Star aria-hidden className="size-4 text-amber-600 dark:text-amber-300" fill={lit ? "currentColor" : "none"} />}>
-                                {lit ? "已点亮" : "点亮命星"}
+                                {lit ? "已星标" : "加星标"}
                             </Button>
                         </Tooltip>
                     )}

@@ -27,7 +27,7 @@ const storage: StarStore = {
 
 export function createStar(image: GeneratedImage, recipe: WorkRecipe, logId?: string): WorkStar {
     const storageKey = workAssetKey(image.storageKey || image.dataUrl);
-    if (!storageKey || image.persisted === false) throw new Error("请先完成图片保存，再点亮命星");
+    if (!storageKey || image.persisted === false) throw new Error("请先完成图片保存，再添加星标");
     return {
         id: image.id, jobId: image.serverJobId, logId,
         storageKey, thumbnailKey: workAssetKey(image.thumbnailKey),
@@ -42,7 +42,7 @@ export function starChange(list: WorkStar[], change: Change) {
     }
     if ("remove" in change) return list.filter(item => item.id !== change.remove);
     if (list.some(item => item.id === change.add.id)) return list;
-    if (list.length >= 6) throw new Error("已点亮 6 颗命星，请先在命宫熄灭一颗");
+    if (list.length >= 6) throw new Error("已星标 6 张作品，请先在「星标作品」中取消一张");
     return [change.add, ...list];
 }
 
