@@ -1,6 +1,5 @@
 # Build the Vite frontend with the committed Bun lockfile.
 FROM oven/bun:1.3.14 AS web-build
-
 WORKDIR /app/web
 COPY web/package.json web/bun.lock ./
 RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --cache-dir=/root/.bun/install/cache
@@ -8,25 +7,33 @@ COPY VERSION /app/VERSION
 COPY CHANGELOG.md /app/CHANGELOG.md
 COPY shared /app/shared
 COPY web ./
-RUN bun run build
+RUN bun run build && cd dist \
+    && find . -type f -exec sha256sum -- {} + > /app/web.sha256 \
+    && mkdir /app/web-luts /app/web-images /app/web-bundle \
+    && mv film-luts /app/web-luts/ && mv images /app/web-images/ \
+    && mv assets index.html /app/web-bundle/
 
 FROM oven/bun:1.3.14 AS server-deps
 WORKDIR /app/server
 COPY server/package.json server/bun.lock ./
 RUN bun install --frozen-lockfile --production
 
-# Run the static frontend and Bun monolith as an unprivileged user.
 FROM oven/bun:1.3.14
-
 WORKDIR /app
-ARG APP_COMMIT=unknown
-COPY --from=web-build /app/web/dist /app/web
-COPY --from=web-build /app/VERSION /app/VERSION
-COPY shared /app/shared
-COPY server /app/server
-COPY --from=server-deps /app/server/node_modules /app/server/node_modules
-RUN mkdir -p /data && chown -R bun:bun /app /data
+RUN mkdir -p /data && chown bun:bun /app /data
+COPY --from=server-deps --chown=bun:bun /app/server/node_modules /app/server/node_modules
+COPY --chown=bun:bun shared /app/shared
+COPY --chown=bun:bun server /app/server
+COPY --chown=bun:bun VERSION /app/VERSION
 
+# Keep these last five layers in sync with ops/deploy_release.py.
+COPY --from=web-build --chown=bun:bun /app/web-luts /app/web
+COPY --from=web-build --chown=bun:bun /app/web-images /app/web
+COPY --from=web-build --chown=bun:bun /app/web/dist /app/web
+COPY --from=web-build --chown=bun:bun /app/web-bundle /app/web
+COPY --from=web-build --chown=bun:bun /app/web.sha256 /app/web.sha256
+
+ARG APP_COMMIT=unknown
 USER bun
 ENV PORT=3000 DATA_DIR=/data WEB_ROOT=/app/web APP_COMMIT=${APP_COMMIT}
 EXPOSE 3000

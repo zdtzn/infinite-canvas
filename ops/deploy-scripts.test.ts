@@ -61,3 +61,15 @@ test("pinned deployment reuses an image already pulled by commit resolution", ()
   expect(script).toContain('docker image inspect "$IMAGE_REF"');
   expect(script).toContain('pull_image_with_deadline "$IMAGE_REF"');
 });
+
+test("the image exposes a verifiable website after all runtime files", () => {
+  const docker = read("../Dockerfile");
+  const runtime = docker.slice(docker.lastIndexOf("FROM "));
+  const layers = runtime.split("\n").filter(line => /^(COPY|RUN) /.test(line));
+  expect(layers.slice(-5).map(line => line.split(" ").at(-2))).toEqual([
+    "/app/web-luts", "/app/web-images", "/app/web/dist", "/app/web-bundle", "/app/web.sha256",
+  ]);
+  expect(runtime).not.toMatch(/chown\s+-R/);
+  expect(runtime.indexOf("ARG APP_COMMIT")).toBeGreaterThan(runtime.lastIndexOf("COPY "));
+  expect(runtime).toContain("USER bun");
+});

@@ -24,6 +24,18 @@ if [ "$IMAGE_WAIT_SECONDS" -lt 1 ] || [ "$POLL_INTERVAL_SECONDS" -lt 1 ]; then
   exit 1
 fi
 
+# Only the managed, safe release uses a fresh proof. Never reuse a caller's receipt.
+unset BACKUP_PROOF
+if [ "${AUTO_BACKUP_BASE:-0}" = 1 ] && [ "${DEPLOY_MODE:-safe}" = safe ]; then
+  BACKUP_PROOF="$(mktemp)"
+  trap 'rm -f -- "$BACKUP_PROOF"' EXIT
+  echo "Checking the last snapshot in parallel with the image pull"
+  nice -n 10 python3 -B "$SCRIPT_DIR/snapshot_delta.py" prepare \
+    "${BACKUP_ROOT:-/root/infinite-canvas-backups}" "$EXPECTED_LIVE_COMMIT" "$BACKUP_PROOF" &
+  verify_pid=$!
+  trap 'kill "$verify_pid" 2>/dev/null || true; wait "$verify_pid" || true; rm -f -- "$BACKUP_PROOF"' EXIT
+fi
+
 IMAGE_CANDIDATE="${IMAGE_REPOSITORY}:${IMAGE_TAG}"
 pull_image_with_deadline "$IMAGE_CANDIDATE"
 image_revision="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE_CANDIDATE")"
@@ -41,5 +53,17 @@ case "$IMAGE_REF" in
   *) echo "Unable to resolve the verified image to an immutable digest" >&2; exit 1 ;;
 esac
 
+if [ -n "${EXPECTED_IMAGE_DIGEST:-}" ] && [ "$IMAGE_REF" != "$IMAGE_REPOSITORY@$EXPECTED_IMAGE_DIGEST" ]; then
+  echo "Image digest mismatch. Running container unchanged." >&2
+  exit 1
+fi
+
 export IMAGE_REF EXPECTED_COMMIT
-exec "$SCRIPT_DIR/deploy-pinned.sh"
+if [ -n "${BACKUP_PROOF:-}" ]; then
+  trap 'rm -f -- "$BACKUP_PROOF"' EXIT
+  wait "$verify_pid"
+  export BACKUP_PROOF
+  sh "$SCRIPT_DIR/deploy-pinned.sh"
+else
+  exec sh "$SCRIPT_DIR/deploy-pinned.sh"
+fi

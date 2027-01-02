@@ -200,6 +200,7 @@ fi
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 backup_stage=""
 backup_record="not-created-fast-deploy"
+web_mount=""
 rollback_name="${CONTAINER_NAME}-rollback-${timestamp}"
 health_file="/tmp/${CONTAINER_NAME}-deploy-health-$$.json"
 switch_started=0
@@ -315,6 +316,11 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 umask 077
+if [ "${ENABLE_WEB_RELEASES:-0}" = "1" ]; then
+  printf '%s\n' "Preparing verified website on a separate read-only mount"
+  web_mount="$(python3 -B "$SCRIPT_DIR/web_release.py" bootstrap "$IMAGE_REF" "$EXPECTED_COMMIT")"
+  [ -s "$web_mount/current/site/index.html" ] || { echo "Missing initial website" >&2; exit 1; }
+fi
 if [ "$DEPLOY_MODE" = "safe" ]; then
   command -v rsync >/dev/null || { echo "Safe deployment requires rsync on the Docker host" >&2; exit 1; }
   live_volume="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Type}}:{{.Name}}{{end}}{{end}}' "$CONTAINER_NAME")"
@@ -337,6 +343,10 @@ if [ "$DEPLOY_MODE" = "safe" ]; then
     echo "Backup already exists at $backup_record" >&2
     exit 1
   fi
+  if [ "${AUTO_BACKUP_BASE:-0}" = 1 ]; then
+    BACKUP_BASE_SNAPSHOT="$(python3 -B "$SCRIPT_DIR/snapshot_delta.py" recheck \
+      "$BACKUP_ROOT" "$EXPECTED_LIVE_COMMIT" "$BACKUP_PROOF")"
+  fi
   backup_stage="$(mktemp -d "$BACKUP_ROOT/.infinite-canvas-${timestamp}.XXXXXX")"
   mkdir "$backup_stage/data"
   echo "Copying the data volume while the current application is running"
@@ -355,8 +365,12 @@ if [ "$DEPLOY_MODE" = "safe" ]; then
       echo "Backup base must contain a complete snapshot on the backup filesystem" >&2
       exit 1
     fi
-    echo "Verifying the backup base before reusing unchanged files"
-    (cd "$base_snapshot/data" && nice -n 10 sha256sum -c --quiet --strict ../SHA256SUMS)
+    if [ "${AUTO_BACKUP_BASE:-0}" = 1 ]; then
+      echo "Verified previous snapshot and rechecked its identity under the deployment lock"
+    else
+      echo "Verifying the backup base before reusing unchanged files"
+      (cd "$base_snapshot/data" && nice -n 10 sha256sum -c --quiet --strict ../SHA256SUMS)
+    fi
     copy_kb="$(estimate_snapshot_copy_kb "$base_snapshot/data" "$backup_stage/data")" ||
       { echo "Unable to estimate the space needed with the backup base" >&2; exit 1; }
     set -- --link-dest="$base_snapshot/data"
@@ -384,13 +398,35 @@ fi
 
 assert_no_active_jobs
 assert_live_revision
+if [ -n "$web_mount" ]; then
+  python3 -B "$SCRIPT_DIR/web_release.py" guard
+fi
 switch_started=1
 docker stop -t 30 "$CONTAINER_NAME" >/dev/null
 if [ "$DEPLOY_MODE" = "safe" ]; then
   echo "Finalizing the backup from the stopped data volume"
   if [ -n "$BACKUP_BASE_SNAPSHOT" ]; then
     # An empty receiver keeps rsync from updating shared inode metadata in place.
-    rsync -aHS --numeric-ids --checksum --link-dest="$backup_stage/data" "$volume_path/" "$backup_stage/final/"
+    if [ "${AUTO_BACKUP_BASE:-0}" = 1 ]; then
+      verify_stopped_copy() {
+        python3 -B "$SCRIPT_DIR/snapshot_delta.py" compare \
+          "$volume_path" "$backup_stage/final" "$backup_stage/SHA256SUMS"
+      }
+      rsync -aHS --numeric-ids --modify-window=-1 --link-dest="$backup_stage/data" "$volume_path/" "$backup_stage/final/"
+      if verify_stopped_copy; then
+        echo "Matched stopped volume and snapshot byte for byte"
+      else
+        check_result=$?
+        [ "$check_result" = 10 ] || exit "$check_result"
+        echo "File contents or metadata changed. Repeating with checksum and an empty receiver"
+        rm -rf -- "$backup_stage/final"
+        mkdir "$backup_stage/final"
+        rsync -aHS --numeric-ids --checksum --modify-window=-1 --link-dest="$backup_stage/data" "$volume_path/" "$backup_stage/final/"
+        verify_stopped_copy
+      fi
+    else
+      rsync -aHS --numeric-ids --checksum --link-dest="$backup_stage/data" "$volume_path/" "$backup_stage/final/"
+    fi
     rm -rf -- "$backup_stage/data"
     mv -- "$backup_stage/final" "$backup_stage/data"
   else
@@ -407,7 +443,10 @@ if [ "$DEPLOY_MODE" = "safe" ]; then
       db.close();
     }
   '
-  (cd "$backup_stage/data" && find . -type f -exec sha256sum -- {} + > "$backup_stage/SHA256SUMS")
+  if [ "${AUTO_BACKUP_BASE:-0}" != 1 ] || [ -z "$BACKUP_BASE_SNAPSHOT" ]; then
+    (cd "$backup_stage/data" && find . -type f -exec sha256sum -- {} + > "$backup_stage/SHA256SUMS")
+  fi
+  [ -s "$backup_stage/SHA256SUMS" ] || { echo "Missing snapshot manifest" >&2; exit 1; }
   mv -T --no-clobber -- "$backup_stage" "$backup_record"
   [ ! -e "$backup_stage" ] || { echo "Backup already exists at $backup_record" >&2; exit 1; }
   backup_stage=""
@@ -442,6 +481,9 @@ fi
 if [ -f "$ENV_FILE" ]; then
   set -- "$@" --env-file "$ENV_FILE"
 fi
+if [ -n "$web_mount" ]; then
+  set -- "$@" --mount "type=bind,src=$web_mount,dst=/run/canvas-web,readonly" -e WEB_RELEASE_ROOT=/run/canvas-web
+fi
 set -- "$@" "$IMAGE_REF"
 "$@" >/dev/null
 
@@ -451,6 +493,9 @@ if ! wait_for_healthy "$EXPECTED_COMMIT"; then
   exit 1
 fi
 
+if [ -n "$web_mount" ]; then
+  python3 -B "$SCRIPT_DIR/web_release.py" check "$EXPECTED_COMMIT" "$PUBLIC_ORIGIN"
+fi
 deployment_health="$(cat "$health_file")"
 deployment_complete=1
 trap - EXIT INT TERM
@@ -476,6 +521,10 @@ printf '%s\n' "$deployment_health"
 printf '\n'
 
 # A cleanup failure must not turn a healthy deployment into a rollback.
+if [ -n "$web_mount" ]; then
+  python3 -B "$SCRIPT_DIR/web_release.py" expire "$web_mount" ||
+    echo "Previous web directories kept because cleanup could not be verified." >&2
+fi
 if [ "$current_health" = "healthy" ]; then
   deployed_image_id="$(timeout --kill-after=1s 6s docker inspect -f '{{.Image}}' "$CONTAINER_NAME" 2>/dev/null || true)"
   cleanup_old_deployment_images "$IMAGE_REF" "$deployed_image_id" "$rollback_image_id" ||

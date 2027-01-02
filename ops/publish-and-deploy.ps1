@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$HostName,
     [string]$HealthUrl = '',
-    [string]$IdentityFile = "$HOME\.ssh\codex_infinite_canvas_ed25519",
+    [string]$IdentityFile = "$HOME/.ssh/codex_infinite_canvas_ed25519",
     [ValidateRange(1, 60)]
     [int]$CiTimeoutMinutes = 15,
     [switch]$PlanOnly
@@ -44,9 +44,27 @@ if ($LASTEXITCODE -ne 0 -or $origin -notmatch '^https://github\.com/([A-Za-z0-9_
 $repository = "$($Matches[1])/$($Matches[2])"
 $api = "https://api.github.com/repos/$repository"
 
+$managed = $repository -ceq 'zdtzn/infinite-canvas' -and $HealthUrl -eq 'https://mingche.click/health'
+if ($managed) {
+    $python = if ($IsWindows) { 'python' } else { 'python3' }
+    $null = Get-Command $python -ErrorAction Stop
+    $null = Get-Command ssh -ErrorAction Stop
+    & $python -B -c 'import sys;sys.exit(sys.version_info < (3,9))'
+    if ($LASTEXITCODE -ne 0) { throw 'The production release requires Python 3.9 or later.' }
+    $releaseArgs = @('-B', "$PSScriptRoot/deploy_release.py", '--commit', $commit, '--host', $HostName,
+                     '--identity', $IdentityFile, '--health', $HealthUrl, '--minutes', $CiTimeoutMinutes)
+    if ($IsMacOS) {
+        $releaseArgs += @('--known-hosts', "$HOME/.ssh/known_hosts_infinite_canvas")
+    }
+}
+
 Write-Stage "Release target: $repository main $commit"
 if ($PlanOnly) {
     if ($pending) { Write-Stage 'Uncommitted changes exist; the real release will require a clean committed checkout.' }
+    if ($managed -and -not $pending) {
+        & $python @releaseArgs --plan
+        if ($LASTEXITCODE -ne 0) { throw 'Release preview failed.' }
+    }
     Write-Stage "Plan: push -> wait for Docker image CI (up to ${CiTimeoutMinutes}m) -> deploy in auto mode -> verify public health. No actions performed."
     return
 }
@@ -58,6 +76,14 @@ for ($attempt = 1; $attempt -le 2; $attempt++) {
     if ($LASTEXITCODE -eq 0) { break }
     if ($attempt -eq 2) { throw 'Push failed twice. No deployment was started. Inspect the reported Git error before retrying.' }
     Start-Sleep -Seconds 3
+}
+
+if ($managed) {
+    Write-Stage 'Waiting for the exact Docker workflow, then verifying the image and choosing a release mode'
+    & $python @releaseArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Release failed. Inspect the last stage and live revisions before retrying.' }
+    Write-Stage "Release completed and verified: $commit"
+    return
 }
 
 $ciTimer = [Diagnostics.Stopwatch]::StartNew()

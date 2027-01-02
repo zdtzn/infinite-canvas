@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statfsSync, statSync, unlinkSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statfsSync, statSync, unlinkSync } from "node:fs";
 import { isIP } from "node:net";
 import { createEmailRegistration, normalizeRegistrationEmail, smtpConfigured } from "./lib/email-registration";
 import { createPasswordReset, PasswordResetError, type PasswordResetInput } from "./lib/password-reset";
@@ -111,7 +111,8 @@ import type { ChannelModelRecord, ChannelRecord, GenerationHistoryKind, ImageJob
 
 const PORT = positiveInt(process.env.PORT, 3000);
 const DATA_DIR = resolve(process.env.DATA_DIR || "/data");
-const WEB_ROOT = resolve(process.env.WEB_ROOT || "/app/web");
+const WEB_RELEASE_ROOT = process.env.WEB_RELEASE_ROOT;
+const WEB_ROOT = WEB_RELEASE_ROOT ? resolve(WEB_RELEASE_ROOT, "current/site") : resolve(process.env.WEB_ROOT || "/app/web");
 const JOB_FILE_ROOT = join(DATA_DIR, "job-files");
 const ASSET_ROOT = join(DATA_DIR, "assets");
 const PROMPT_CACHE_ROOT = join(DATA_DIR, "prompt-cache");
@@ -5359,12 +5360,23 @@ function healthResponse() {
         diskAvailableBytes = 0;
     }
     const diskOk = diskAvailableBytes >= MIN_FREE_DISK_BYTES;
-    const healthy = !shuttingDown && databaseOk && diskOk;
+    let frontendCommit = APP_COMMIT;
+    if (WEB_RELEASE_ROOT) {
+        try {
+            const selected = readlinkSync(join(WEB_RELEASE_ROOT, "current"));
+            frontendCommit = /^pair-[a-z0-9_]+\/([0-9a-f]{40})$/.exec(selected)?.[1] || "";
+            if (!statSync(join(WEB_ROOT, "index.html")).size) frontendCommit = "";
+        } catch {
+            frontendCommit = "";
+        }
+    }
+    const healthy = !shuttingDown && databaseOk && diskOk && !!frontendCommit;
     return json(
         {
             status: healthy ? "ok" : "unhealthy",
             version: APP_VERSION,
             commit: APP_COMMIT,
+            frontendCommit,
             checks: {
                 database: databaseOk ? "ok" : "failed",
                 disk: diskOk ? "ok" : "low",

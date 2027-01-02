@@ -46,15 +46,25 @@ Image pulls share an elapsed-time budget (`IMAGE_WAIT_SECONDS`, default 600 seco
 
 After the remote command succeeds, public health is checked up to three times (10 seconds per request, two-second pauses), verifying status, database and exact commit. Failure is reported as a completed remote command with public verification still unconfirmed; it does not restart or redeploy. Inspect current health before retrying a release after an SSH interruption. Deployment safeguard tests run in both quality and image verification workflows; the real lock-contention test runs on Linux.
 
-For routine Windows releases from a clean, committed `main`, use the PowerShell 7 entry point:
+### Managed production releases
+
+Run the PowerShell 7 entry point in a clean checkout of the intended commit on `main`. It needs Python 3.9+, Git and OpenSSH on the workstation, plus Python 3.9+, GNU coreutils and rsync on the Linux host. Use the provisioned SSH identity and known host key.
 
 ```powershell
 pwsh -NoProfile -File ops/publish-and-deploy.ps1 -HostName 118.190.159.129 -HealthUrl https://mingche.click/health
 ```
 
-This pushes the exact local SHA with HTTP/2, waits for that commit's successful `Docker image` push workflow, checks that neither local nor remote main has advanced, then calls the existing auto-mode deployment and health verification. Push and API failures have two attempts; CI waiting defaults to 15 minutes with timestamped progress every 20 seconds. Rerunning reuses the existing successful CI run for that SHA. `-PlanOnly` prints the intended steps without pushing or deploying. The entry point expects this repository's public GitHub API and does not read credentials or create commits. Complete development verification before starting this command; do not repeat successful checks on unchanged code during release.
+Add `-PlanOnly` to inspect the live revisions without pushing or deploying. For this repository and public endpoint, the script pushes the exact commit, waits up to 15 minutes for its successful Docker workflow on main and verifies the immutable GHCR index and linux/amd64 image. The public Actions list can confirm that same push when the unauthenticated API quota is exhausted. A changed local checkout, changed remote main or unconfirmed CI result stops publishing.
 
-For the current single-server workflow, deploy only after the GitHub Actions checks and image workflow have succeeded. The helper resolves the verified `latest` tag to its immutable digest before changing the running container:
+- **First install or mixed changes** use a safe container replacement. The host verifies the previous full snapshot during the image pull and rechecks the snapshot identity under the deployment lock. It checks free space and active jobs, stages files online and captures SQLite after stopping the service. With a verified base, a byte comparison of both complete file trees also produces the SHA-256 restore list. Differences trigger a fresh checksum copy and repeat verification. SQLite must pass `quick_check` before the snapshot is published. Previous snapshots and the 4096 MiB reserve remain in place.
+- **Compatible page updates** compare both live revisions against the target, including deletions. Only selected UI, static asset and documentation paths qualify. The backend layers must be identical and existing static paths must keep their content, except for the HTML entry. Ambiguous changes use the safe path. Bad checksums stop the release. Only changed files and a complete manifest travel over SSH. The app keeps serving from its read-only mount while the host stages and verifies a new directory. This path never stops a container, accesses the database volume or creates a deployment snapshot. Keep scheduled backups running independently.
+- **Verification and rollback** use the same deployment lock. The host atomically replaces `current` under `/var/lib/infinite-canvas-web/release-*` and keeps the previous page's lazy chunks available. It verifies both local and HTTPS health, the HTML and its actual script, style and icon references. A failed check restores the previous pointer or container. Keep the version directory private and separate from `/data`. Only managed, unmounted older directories can expire.
+
+For a website-only update, `/health.commit` still identifies the server and `/health.frontendCommit` identifies the webpage. The active release's `image.digest` and `manifest.json` sit beside `site/` in `/run/canvas-web/current/`. The backup ledger always describes the last **container** deployment. To reverse a released page change after acceptance, revert it in Git and publish the new main revision through the same checks. Never restore user data to roll back a page.
+
+### Other installations
+
+For deployments without the managed website mount, the legacy helpers below replace the entire container. Run them only after the matching GitHub Actions checks and image workflow have succeeded. The helper resolves the verified `latest` tag to its immutable digest before changing the running container.
 
 ```bash
 sh ops/deploy-latest.sh
@@ -91,7 +101,7 @@ sh ops/deploy-pinned.sh
 Keep `/root/infinite-canvas.env` mode `600` when production environment variables are added. The script uses that file automatically when it exists.
 When only deployment settings or environment variables changed, set `FORCE_RECREATE=1` so the same pinned image is recreated safely.
 
-During frequent pre-launch UI work, use the fast deployment command after the image workflow succeeds:
+For legacy pre-launch UI work, this command also replaces the container.
 
 ```bash
 sh ops/deploy-fast.sh

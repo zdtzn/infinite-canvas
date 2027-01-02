@@ -59,6 +59,7 @@ case "$1 $2" in
         '{{.Id}}')
           if [ "$SCENARIO" = missing-rollback ]; then exit 1; fi
           echo "$5" ;;
+        *RepoDigests*) echo "$PULLED_DIGEST" ;;
         *RepoTags*) awk -v ref="$5" '$1==ref {print $2, $3; found=1} END {exit !found}' "$TEST_ROOT/image-refs" ;;
         *) printf '%s\\n' "$IMAGE_REVISION" ;;
       esac
@@ -155,6 +156,17 @@ test("a downloaded image with the wrong revision cannot reach container switchin
         expect(r.code).not.toBe(0);
         expect(r.output).toContain("does not match");
         expect(r.log).not.toContain("stop ");
+    } finally { f.cleanup(); }
+});
+
+test("a correct revision with an unexpected immutable digest cannot reach deployment", async () => {
+    const f = fixture();
+    try {
+        const result = await f.run({ TEST_SCRIPT: "deploy-commit.sh", IMAGE_REPOSITORY: repository,
+            PULLED_DIGEST: image, EXPECTED_IMAGE_DIGEST: digest("b"), SCENARIO: "lock-busy" });
+        expect(result.code).not.toBe(0);
+        expect(result.output).toContain("Image digest mismatch");
+        expect(result.log).not.toMatch(/^(stop|start|rename) /m);
     } finally { f.cleanup(); }
 });
 
