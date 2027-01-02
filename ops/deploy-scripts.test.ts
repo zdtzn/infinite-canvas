@@ -1,5 +1,17 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import "./web-release-health.test";
+
+// Both the image and PR workflows run this file on Linux.
+test.skipIf(process.platform !== "linux")("website switching and safe volume snapshots", async () => {
+  const checks = Bun.spawn(["python3", "-B", "-m", "unittest", "discover", "-s", "ops", "-p", "test_*.py"], {
+    cwd: resolve(import.meta.dir, ".."),
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  expect(await checks.exited).toBe(0);
+}, 120_000);
 
 function read(relativePath: string) {
   return readFileSync(new URL(relativePath, import.meta.url), "utf8");

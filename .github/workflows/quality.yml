@@ -57,12 +57,9 @@ jobs:
       - name: Deployment safeguards
         working-directory: .
         run: |
-          python3 -B -m unittest discover -s ops -p 'test_*.py' &
-          snapshot_tests=$!
-          bun test ops/deploy-scripts.test.ts ops/deploy-runtime.test.ts ops/web-release-health.test.ts
+          bun test ops/deploy-scripts.test.ts ops/deploy-runtime.test.ts
           pwsh -NoProfile -File ops/deploy-mode.test.ps1
           pwsh -NoProfile -File ops/deploy-health.test.ps1
-          wait "$snapshot_tests"
 
       - name: Production build
         run: bun run build
