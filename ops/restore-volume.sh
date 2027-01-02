@@ -32,7 +32,23 @@ if [ -d "$ARCHIVE" ]; then
     echo "Deployment snapshot is missing app.sqlite or its checksums" >&2
     exit 1
   fi
-  (cd "$snapshot_data" && sha256sum -c --quiet --strict ../SHA256SUMS)
+  (
+    cd "$snapshot_data"
+    if LC_ALL=C grep -q '^\\' ../SHA256SUMS; then
+      # Some checksum readers reject even their own escaped filenames. Compare
+      # the complete regenerated list, including the exact names and digests.
+      [ -z "$(find . ! -type f ! -type d -print -quit)" ] || exit 1
+      scratch="$(mktemp -d)"
+      trap 'rm -rf -- "$scratch"' EXIT
+      find . -type f -exec sha256sum -- {} + > "$scratch/current"
+      LC_ALL=C sort "$scratch/current" > "$scratch/actual"
+      LC_ALL=C sort ../SHA256SUMS > "$scratch/expected"
+      cmp -s "$scratch/expected" "$scratch/actual" ||
+        { echo "Backup checksum mismatch" >&2; exit 1; }
+    else
+      sha256sum -c --quiet --strict ../SHA256SUMS
+    fi
+  )
 else
   if [ ! -f "${ARCHIVE}.sha256" ]; then
     if [ "${ALLOW_UNVERIFIED_RESTORE:-}" != "1" ]; then

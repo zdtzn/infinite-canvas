@@ -28,6 +28,15 @@ FILES = {"index.html": b'<script src="/assets/index-12345678.js"></script>',
 DOCKER = r"""#!/bin/sh
 set -eu
 echo "$*" >> "$BASE/calls"
+if [ -n "${ARCHIVE:-}" ]; then
+  case "$1 $2" in
+    'inspect '*|'volume inspect') exit 1 ;;
+    'run --rm') case "$*" in
+      *'alpine cp -a /backup/. /target/') cp -a "$ARCHIVE/data/." "$BASE/recovered/" ;;
+    esac ;;
+  esac
+  exit 0
+fi
 case "$1 $2" in
   'image inspect')
     case "$4" in
@@ -149,11 +158,11 @@ class HostTest(unittest.TestCase):
         self.assertIn("Previous container restored", result.stderr)
         self.assertFalse((self.root / "mount").exists())
 
-    def previous(self):
+    def previous(self, unusual=()):
         root = self.root / "backups"
         base = root / "infinite-canvas-20270101T010101Z.snapshot"
         live = self.root / "live"
-        for name in ("asset", "shared", "perm", "deleted", "has\nnewline", "has\\slash"):
+        for name in ("asset", "shared", "perm", "deleted", *unusual):
             (live / name).write_bytes(b"before")
         (live / "perm").chmod(0o644)
         shutil.copy2(live / "asset", self.root / "original")
@@ -254,3 +263,32 @@ class HostTest(unittest.TestCase):
         self.assertNotIn("stop ", (self.root / "calls").read_text())
         self.assertEqual(len(list((self.root / "backups").iterdir())), 2)
         self.assertFalse((self.root / "mount").exists())
+
+    def test_restore_escaped_paths_even_on_hosts_that_cannot_parse_them(self):
+        unusual = ["has\nnewline", "has\\slash"]
+        base = self.previous(unusual)
+        result = self.deploy()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        archive = sorted(base.parent.parent.glob("*.snapshot"))[-1]
+        restore = SCRIPT.with_name("restore-volume.sh")
+        # Model readers that reject escaped lines even in their own output.
+        sha = self.root / "sha256sum"
+        sha.write_text('#!/bin/sh\nif [ "$1" = -c ]; then exit 1; fi\nexec /usr/bin/sha256sum "$@"\n')
+        sha.chmod(0o755)
+        recovery = self.root / "recovered"
+        recovery.mkdir()
+        def recover():
+            return subprocess.run(["sh", str(restore)], env=dict(self.env, ARCHIVE=str(archive),
+                                  CONFIRM_RESTORE="test", IMAGE_REF=IMAGE), capture_output=True, timeout=8)
+        ok = recover()
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        for name in unusual:
+            self.assertEqual((recovery / name).read_bytes(), (base / name).read_bytes())
+            self.assertFalse((recovery / name).samefile(base / name))
+        before = (self.root / "calls").read_text()
+        changed = archive / "data" / unusual[0]
+        changed.unlink()
+        changed.write_bytes(b"differ")
+        self.assertNotEqual(recover().returncode, 0)
+        self.assertEqual(before, (self.root / "calls").read_text())
+        self.assertEqual((base / unusual[0]).read_bytes(), b"before")
